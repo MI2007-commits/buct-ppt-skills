@@ -8,7 +8,7 @@ description: >-
   sensitivity, and output_contract verified reporting.
 license: MIT
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
   compatibility: "Python 3.9+ standard library with sqlite3; optional NumPy and SciPy"
 ---
 

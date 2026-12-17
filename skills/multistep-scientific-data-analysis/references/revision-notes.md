@@ -1,6 +1,6 @@
 # 本地修订说明
 
-## 4.0.0
+## 4.1.0
 
 - 解耦软性提示与硬性流水线故障：当主表清洗、主要分析、图表与报告均成功且无缺失必交件/未解析占位符时，次要常量列/样本不足、相似度列名解析、额外未用单位条目或可选 SQL 提醒仅留存 `warnings[]`，不再误将完整交付降级为 `partial` 或阻断 `verify_delivery.py`。
 - 新增 `contract_fields` / `result_extra` 顶层字段映射、`file_map` 定向文件映射及常见规范交付文件名安全别名，并在 `core_guardrails` 中增强 JSON Schema `properties` 与扁平 `required_fields` 双模式自动回填。

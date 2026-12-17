@@ -3,7 +3,7 @@ name: academic-slide-editor
 description: Targeted in-place academic PPTX editor with rich-text run & dynamic-field preservation, paragraph condensation, native table-cell & embedded chart-workbook synchronization, aspect-fit image replacement, untouched-slide XML hash guard, backup preservation, before/after visual diff & PyMuPDF post-render PDF geometry audit, plus clean from_template slide creation/appending.
 license: MIT
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 

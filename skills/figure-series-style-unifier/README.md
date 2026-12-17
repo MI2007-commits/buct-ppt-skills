@@ -1,25 +1,14 @@
-# 系列图素材与风格统一 (`figure-series-style-unifier`)
+# Figure Series Style Unifier (`figure-series-style-unifier` v4.1.0)
 
-版本 4.0.0 · MIT
-
-统一科研系列图的视觉风格、配色板、字体、线宽、规范术语与可复用素材映射，同时零篡改保留原有科学内容、节点数量、布局方向、数值与单位。
+面向 **G01 科研绘图·系列图的素材与风格统一** 的轻量双脚本引擎（`scripts/series_style_engine.py` + `scripts/core_guardrails.py`），在一个简洁闭环内统一支持 **Path A 矢量重排**、**Path B 锁定配置新图编排** 与 **Path C 缺失必选图生图请求与无摩擦回填**，并支持增量 `inherit-config` 沿用。
 
 ## 核心能力
+- **`init` 智能盘点与区分**：自动区分同目录 `series_*.svg` 与素材 SVG，解析多形态 `assets_map.json`（含 `required_counts` / `stage_to_asset`）、`style.json`、`terms.csv` 与 `resources.yaml`，自动识别 `output_contract` 中缺失的必选新图。
+- **`inherit-config` 增量复用**：不可变继承既有 `style_config.json` 与 `asset_mapping.json`，支撑新增/替换单图 100% 风格一致。
+- **`build` 三路径统一与交付**：CSS `<style>` 剥离内联（含 `:root` 变量、`var()`、`rgba()`/`hsl()`/命名色）、严格色板/字体/线宽/圆角锁、`<symbol>`/`<use>` 复用（含组内标签保留与 `label_ancestor` 回退及 `required_counts` 核验）、Path B `compose_figures` 编排、Path C `image_model_requests.json` 与回填、扁平/嵌套契约路径自动路由、色卡联图 `series_contact_sheet.png` 及全套可复用交付产物（`style_config.json`、`asset_mapping.json`、`series-style-guide.md`、`panel-audit.csv`、`label-changes.csv`、`result.json`）。
 
-- **三轨执行**：支持原生可编辑 SVG 统一（Path A，含 CSS/ID 隔离图标槽位与无损 PNG/JPEG 嵌入）、线性新面板编排（Path B，`panel_plan`）与宿主生图模型风格锁回填（Path C，`image_model_requests.json` + `generated_image`/`generated_svg`）。
-- **契约与路径自适应**：自动解析 `output_contract.required_files`（同时兼容字符串与 `{"path": ...}` 对象、扁平根目录与嵌套 `figures/` 目录），自动输出 `style_config.json`、`unified-style-config.json`、`assets-mapping.json`、`series-style-guide.md`、`panel-audit.csv`、`label-changes.csv` 与 `result.json`。
-- **联图色卡复核**：自动生成带顶部锁定色板与每图前景 swatches 的 `series_contact_sheet.png`，辅助快速目检全系列色彩与版式一致性。
-- **非自伤式审计**：区分真正阻塞项（缺图、非法 SVG、数值/单位/拓扑漂移、未改动原图冒充新图）与温和建议项（未填人工 `review.sha256`、额外未绑定槽位、可选渲染器缺失），避免合理交付被误判为 `partial`。
-
-## 离线示例与测试
-
-在技能根目录运行（Windows 下可用 `python` 替换 `python3`）：
-
+## 离线复核
 ```bash
-python3 -B examples/run_demo.py ../demo-05
 python3 -B -m unittest discover -s tests -v
+python3 -B benchmarks/run_ablation.py
 ```
-
-运行环境要求：Python 3.9+、Pillow；SVG 转 PNG 预览优先使用 `resvg-py`、`rsvg-convert`、`CairoSVG` 或 `PyMuPDF`；位图新图生成由宿主图像工具提供。
-
-完整执行流程见 [SKILL.md](SKILL.md)，领域规则与提示词模板见 [references/domain-rules.md](references/domain-rules.md)，验收核查见 [REVIEWER_GUIDE.md](REVIEWER_GUIDE.md)。

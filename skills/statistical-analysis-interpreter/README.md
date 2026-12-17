@@ -1,6 +1,6 @@
 # 科研统计分析与结果解读
 
-版本 4.0.0 · MIT
+版本 4.1.0 · MIT
 
 对 CSV、TSV、JSON 和 SQLite 进行描述统计、组间或配对比较、相关、列联分析与回归。按独立样本核对分母，执行 Shapiro-Wilk/Levene 前提诊断，双轨报告参数/非参数结果、效应量、95% 区间、Holm/BH 多重比较校正与 IQR 敏感性结果。
 
@@ -24,7 +24,7 @@ python3 -B examples/run_demo.py ../demo-02
 - [测试说明](benchmarks/BENCHMARK.md)列出回归与专项检查命令。
 - [任务与交付](SUBMISSION.md)说明适用范围与使用价值。
 
-## v4.0.0 升级亮点
+## v4.1.0 升级亮点
 
 - 将观察性数据因果措辞/来源措辞正则检查转为非阻断 `warnings[]` 与 `uncertainty[]`（不再作为致命 `errors` 导致整次交付失败）。
 - 将次要分析不可估计项留存至 `warnings[]` 与 `unavailable_analyses`，仅在零可用分析、缺失必交件或显式 `compare_snapshot` 失配等硬问题时降级为 `partial`。

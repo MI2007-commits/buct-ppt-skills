@@ -1,23 +1,14 @@
-# 科研数据可视化与图注（v4.0.0）
+# 提交说明 — 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.1.0）
 
-## 好任务
+## 1. 任务目标
 
-先明确每幅图要回答的问题和对比对象，区分独立样本、配对重复测量、同日重复与汇总统计量，再从 `/input` 原始数据直接出图，确保坐标、基线、误差定义、图注与工单 `output_contract` 完全一致。
+直接基于本地 `/input/` CSV/TSV/JSON 与只读 SQLite 数据表，生成可回溯至真实源行、配色色盲与灰度双通道无障碍、坐标与图例零重叠、且带完整图注与复现脚本的出版级科研图包（`.svg` + `.pdf` + 300-DPI `.png` + `figure_composite.png`）。
 
-## 好作品
+## 2. 轻量高分内核与四项精准升级（v4.1.0）
 
-基于 Matplotlib/Pillow 实现可编辑 SVG（`svg.fonttype='none'`）、矢量 PDF（`pdf.fonttype=42`）与 300-DPI PNG 三格式导出，配备 Okabe-Ito 色盲友好配色与差异线型/标记，支持 `scatter`/`line`/`bar_with_error`/`box`/`violin`/`paired`/`histogram`/`heatmap_corr`。
+延续实测表现优异的轻量内核（`scripts/viz_engine.py` + `scripts/core_guardrails.py`），完整保留 18 列 WCAG 反色相关热图、双因子分组柱形/箱线/小提琴图、CI95 误差带、OLS 拟合与 Kruskal-Wallis/Holm 显著性括号、`figure_data_summary.csv`、四联灰度/CVD 审计、多图拼版与 SQLite 数值型 `group_order` 等价匹配，并精准新增：
 
-- 柱状图强制 `y=0` 基线；双因子柱图区分实测零、`unobserved` 与 `no_valid_value`，≤ 36 组合逐格标 `NA`，> 36 组合在图注指向 `figure_data_summary.csv` 的 `detail_kind=empty_cell`。
-- 相关热图输出完整 `correlation-cells.csv` 并按实际色阶 sRGB 校验逐格文字对比度；自动生成联图 `figure_composite.png` 与 CVD/灰度无障碍模拟预览。
-- 支持 `file_map` 与 `contract_fields` 对齐自定义输出契约，并附独立验收脚本 `verify_delivery.py --with-domain` 与可重画脚本 `plot_repro.py`。
-
-## 好效果
-
-修复了非致命软告警触发误 `partial` 降级的问题：当图件成功渲染且契约完整时，软提示保留于 `warnings[]` 与审计报告，交付保持完成态；零图件产出或缺失必交件时如实标记 `partial`。
-
-[合成示例](examples/minimal-demo/README.md)可在本地复现完整的出图、联图、无障碍审核与可重画验收。
-
-## 边界与验收
-
-实测零与缺失/空组合严格分离；`n=1` 不绘制误差区间；重画前先校验输入 SHA-256 与绘图数据表 `figure_data_summary.csv` 一致性。
+1. **实测零与空组合追踪**：真实测得的 `0` 保持计入有效 `n`，空缺/无有效值分组组合写入 `figure_data_summary.csv`（`detail_kind=empty_cell`）；≤ 36 组合逐槽标注 `NA`，> 36 组合省略拥挤槽标并在图注引导查阅明细表。
+2. **防重叠与出版排版**：导出锁定 `bbox_inches="tight"` 防裁切，长标题自动换行，多组图例顶置避让，分类标签 8 档自动换行/旋转，图注精确报告有效 `n` 与单位。
+3. **输出契约强韧性与非自毁告警**：在 `validation.json` 显式写入 `"passed"`，软 `WARN` 绝不误将已成功出图的 `result.json["status"]` 降级为 `partial`；原生支持 `file_map`、`contract_fields` / `result_extra` 与 `figures/` 镜像。
+4. **紧凑清晰的 `SKILL.md`**：精简命令流、最小可执行 JSON 规格与 `output_contract` 自检清单。

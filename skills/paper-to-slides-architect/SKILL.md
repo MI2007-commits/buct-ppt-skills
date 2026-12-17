@@ -3,7 +3,7 @@ name: paper-to-slides-architect
 description: Non-blocking evidence-grounded academic slide deck engine from research papers (PDF/MD/DOCX/CSV) with page-specific anchors, executive KPI metric strips, left/right 2-column layouts, normalized native editable CSV charts and tables, bounded PDF crops, structured speaker notes, usable-seconds pacing, non-blocking CI/notes consistency audit, PyMuPDF post-render PDF geometry audit, title/footer-safe overflow fixfit, and verified PPTX/PDF/contact-sheet delivery.
 license: MIT
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 

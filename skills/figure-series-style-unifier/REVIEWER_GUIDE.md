@@ -1,12 +1,11 @@
-# 系列图素材与风格统一复核指南（v4.0.0）
+# Reviewer Guide — `figure-series-style-unifier` (v4.1.0)
 
-先按 [README.md](README.md) 运行离线示例与单元测试。以下相对路径以示例输出目录为基准。
-
-1. 检查 `output/sequence.svg`、`output/sequence.png`、`output/style_config.json`、`output/series-style-guide.md` 与 `output/series_contact_sheet.png`（含锁定色板条与面板前景 swatches）。
-2. 运行 `python3 -B output/verify_series_style.py output` 核对 `series-manifest.json` 与 `assets-mapping.json` 文件摘要。
-3. 若使用宿主图像生成工具，核对 `work/image_model_requests.json` 与实际交付位图；文件与解码像素不得与输入原图或自动 SVG 预览雷同。
-
-## 异常核查项
-
-- 确认复用同一素材的两个槽位分别正确隔离 ID/样式且几何比例未畸变。
-- 任意修改已验收 PNG 的像素后，`verify_series_style.py` 应检出哈希变化并返回非零退出码。
+## 快速核查路径
+1. **入口与规则**：阅读 [SKILL.md](SKILL.md) 与 [references/domain-rules.md](references/domain-rules.md)，核对三路径闭环（Path A 矢量统一 / Path B 锁定配置新图编排 / Path C 缺失图生图请求与无摩擦回填）及增量 `inherit-config`。
+2. **核心实现**：仅 2 个 Python 脚本 — [scripts/series_style_engine.py](scripts/series_style_engine.py) 与 [scripts/core_guardrails.py](scripts/core_guardrails.py)（零冗余模块、纯标准库 + 可选 Pillow/PyMuPDF/CairoSVG）。
+3. **离线验证**：
+   ```bash
+   python3 -B -m unittest discover -s tests -v
+   python3 -B benchmarks/run_ablation.py
+   ```
+4. **交付物结构**：支持扁平或嵌套 `output_contract` 路径，输出统一成图（SVG + PNG）、`style_config.json` / `unified-style-config.json`、`asset_mapping.json` / `assets-mapping.json`、`series-style-guide.md`、`panel-audit.csv`、`label-changes.csv`、`series_contact_sheet.png`（含色卡条）、`verify_series_style.py` 与 `result.json`。

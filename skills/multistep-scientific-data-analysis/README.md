@@ -1,6 +1,6 @@
 # 多步骤科研数据分析
 
-版本 4.0.0 · MIT
+版本 4.1.0 · MIT
 
 把科研表格的只读摄入、行级 SQLite 对账、声明式清洗/联表/派生、双轨参数与非参数统计、出版级出图与单源 `{{metric_key}}` 报告回填串成完整可复查的 5 阶段流水线。
 
@@ -24,7 +24,7 @@ python3 -B examples/run_demo.py ../demo-04
 - [测试说明](benchmarks/BENCHMARK.md)列出回归与专项检查命令。
 - [任务与交付](SUBMISSION.md)说明适用范围与使用价值。
 
-## v4.0.0 升级亮点
+## v4.1.0 升级亮点
 
 - 将非致命软告警（次要常量列/样本不足、自动相似度列名解析、额外未用单位条目、可选 SQL 提示）与硬性流水线故障彻底分离：主分析/表/图/报告成功且满足契约时，结果保持完成态（`answered`/`completed`），不再误降级为 `partial`。
 - 新增 `contract_fields` / `result_extra`、`file_map` 与安全规范文件名别名映射，并在 `core_guardrails` 中增强 JSON Schema 与扁平契约双通道自适应填充。

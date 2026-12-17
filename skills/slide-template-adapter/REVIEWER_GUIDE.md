@@ -1,4 +1,4 @@
-# 复核指南（v4.0.0）
+# 复核指南（v4.1.0）
 
 按[样例命令](examples/minimal-demo/README.md)或单元测试构建合成稿，先打开适配后的 `.pptx`，再查看 `template-adaptation-audit.json`、`slide-diff-ledger.json` 与 `page-audit.json`。
 

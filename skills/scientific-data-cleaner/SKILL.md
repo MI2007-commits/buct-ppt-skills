@@ -1,24 +1,26 @@
 ---
 name: scientific-data-cleaner
 description: >-
-  Deterministic scientific table cleaning & cell-level QC engine (CSV/TSV).
-  Repairs encoding/BOM/full-width/scientific-notation faults, separates true zero
-  from missing/sentinel/ND/<LOD without silent imputation, normalizes SI units &
-  ISO dates, reconciles primary-key duplicates with row lineage, and enforces
-  output_contract delivery verification.
+  Deterministic scientific table cleaning & cell-level QC engine (CSV/TSV, Python 3.9+ stdlib).
+  Profiles and repairs UTF-8/UTF-16 BOM, zero-width, full-width, and mojibake faults; converts
+  inline and separate unit_column SI units with case-sensitive exact Decimal precision; parses
+  superscript scientific notation without corrupting unit powers; enforces 5-state zero/missing/
+  sentinel/ND/<LOD separation with zero silent imputation; preserves leading-zero IDs and flags
+  ambiguous dates; and delivers reconciled cleaned CSVs, cell-level audit logs, reproduce_clean.py,
+  verify_delivery.py, and contract-compliant result.json.
 license: MIT
 metadata:
-  version: "4.0.0"
-  compatibility: "Python 3.9+ standard library"
+  version: "4.1.0"
+  compatibility: "Python 3.9+ stdlib only (zero external runtime dependencies)"
 ---
 
-# 科研数据清洗与单元格级质控引擎（v4.0）
+# 科研数据清洗与零漂移质控引擎（Scientific Data Cleaner v4.1）
 
-先读工单、数据字典和质控说明，界定数据来自**论文汇总转录表**还是**独立实验原始记录**。所有清洗规则声明式驱动，保证每一行、每一个异常单元格均可溯源至原值、规则编号与保留/去重去向，绝不静默插补。
+> **预算与节奏**：单案例遵循 **4 步轻量闭环（`init` → 精修规格 → `build` → `verify`）**，保持 `/input` 只读，stdout 每条命令 ≤ 40 行。完整规范见 [references/domain-rules.md](./references/domain-rules.md)。
 
-## 一、标准 3 步闭环（`init` → 填写规格 → `build` → `verify`）
+## 一、只读字节体检与初始化（`init`）
 
-保持 `/input` 与程序目录只读，独立设置工作目录与输出目录（默认预算 64 req / 900s）：
+先并行读取 `/input/task.md` 与 `/input/case.json`（核对 `case_id`、`output_contract.required_files`、`required_fields` 与允许 `status` 枚举），再运行：
 
 ```bash
 SKILL_DIR="${SKILL_DIR:-/skills/weekly-skill}"
@@ -26,26 +28,24 @@ INPUT="${INPUT:-/input}"
 CASE="${CASE:-$INPUT/case.json}"
 WORK="${WORK:-/app/work}"
 OUT="${OUT:-/app/output}"
-ENGINE="$SKILL_DIR/scripts/clean_engine.py"
-SPEC="$WORK/clean-spec.json"
 
-# 1) 只读画像、编码/缺失码/单位/重复键体检，并写入早期 partial 检查点
-python3 -B "$ENGINE" init --case "$CASE" --input "$INPUT" --work "$WORK" --output "$OUT"
-cp "$WORK/clean-spec.starter.json" "$SPEC"
+python3 -B "$SKILL_DIR/scripts/clean_engine.py" init \
+  --case "$CASE" --input "$INPUT" --work "$WORK" --output "$OUT"
+cp "$WORK/clean-spec.starter.json" "$WORK/clean-spec.json"
 ```
 
-阅读 `$CASE`（核对 `case_id`、`output_contract.required_files`、`required_fields` 与允许 `status` 枚举）、`$WORK/profile-summary.md`、`$WORK/corpus-digest.md` 及 `$WORK/material-index.json`，确认每张表的相对路径、原始行数、编码异常（UTF-8 BOM / UTF-16 / 零宽字符 / `Â` 乱码）及不可读文件。
+`init` 登记全部 `/input/` 文件 SHA-256，体检 UTF-8/UTF-16 BOM、零宽字符、全角字符、乱码、五态缺失、混排单位与重复主键，输出 32 KB `$WORK/corpus-digest.md`、`$WORK/profile-summary.md`、预填 `$WORK/clean-spec.starter.json` 及非覆盖早期 `partial` 检查点 `$OUT/result.json`。
 
-## 二、编写最小可执行规格（`$SPEC`）
+## 二、编写声明式清洗规格（`$WORK/clean-spec.json`）
 
-基于 `$WORK/clean-spec.starter.json` 精修规则，可直接参考以下最小字段骨架（切勿猜字段名）：
+精读 `$WORK/corpus-digest.md`、数据字典、单位/质控规则与工单，修改 `$WORK/clean-spec.json`（完整模板见 [assets/clean-spec-template.json](./assets/clean-spec-template.json)）：
 
 ```json
 {
   "case_id": "<exact case_id from case.json>",
   "status": "answered",
-  "scope_boundary": "Published table transcription QC only; no silent imputation or population inference.",
-  "executive_summary": "Concise reconciliation summary of raw->cleaned rows and flagged faults.",
+  "scope_boundary": "Published aggregate table transcriptions only; no silent imputation or population inference.",
+  "executive_summary": "Reconciled raw->cleaned rows, SI units, 5-state missing tags, and QC flags.",
   "table_rules": [
     {
       "table_rel": "raw_table.csv",
@@ -53,39 +53,40 @@ cp "$WORK/clean-spec.starter.json" "$SPEC"
       "normalize_encoding_and_text": true,
       "column_rename_map": {},
       "primary_key_columns": ["sample_id"],
-      "dedup_policy": {"enabled": true, "normalize_key": false, "keep": "most_complete", "rule_id": "D1", "rationale": "Exact/dictionary-backed PK dedup"},
+      "dedup_policy": {"enabled": true, "normalize_key": true, "keep": "most_complete", "rule_id": "DEDUP-01", "rationale": "Consolidate dictionary-backed PK duplicates"},
       "column_rules": [
-        {"column": "sample_id", "role": "identifier_or_text", "missing_strategy": "tag_only_no_imputation", "rule_id": "ID1", "rationale": "Preserve leading zeros"},
-        {"column": "conc", "role": "numeric_metric", "preserve_true_zero": true, "unit_column": "unit", "target_unit": "mg/L", "unit_conversions": {"mg/L": 1.0, "ug/L": 0.001, "µg/L": 0.001}, "unit_aliases": {"ug/l": "ug/L"}, "sentinel_values": ["-999", "NA"], "physical_min": 0.0, "physical_max": 1000.0, "outlier_action": "flag_only", "rule_id": "C1", "rationale": "Unify unit & flag bounds"}
+        {"column": "sample_id", "role": "identifier_or_text", "missing_strategy": "tag_only_no_imputation", "rule_id": "ID-01", "rationale": "Preserve leading zeros verbatim"},
+        {"column": "obs_date", "role": "date", "rule_id": "DATE-01", "rationale": "Normalize unambiguous dates to ISO; flag ambiguous slash dates"},
+        {"column": "power_w", "role": "numeric_metric", "preserve_true_zero": true, "unit_column": "unit", "target_unit": "W", "unit_conversions": {"W": 1, "mW": "0.001", "MW": 1000000}, "unit_aliases": {"watt": "W"}, "sentinel_values": ["-999", "NA"], "physical_min": 0.0, "physical_max": 10000000, "outlier_action": "flag_only", "rule_id": "MET-01", "rationale": "Exact Decimal SI conversion & sync unit_column"}
       ]
     }
   ],
   "exceptions": [],
-  "uncertainties": ["List preserved ambiguities, out-of-bounds flags, or unreadable files."],
+  "uncertainties": ["Preserved QC flags, ambiguous dates, or quarantined unreadable files."],
   "contract_fields": {},
   "file_map": {}
 }
 ```
 
-### 核心数据清洗铁律
-1. **五态严格分离（零静默插补）**：实测零（`0`/`0.0`）保留为真实数值；空白记 `missing_entry`；字典确认无效码记 `invalid_sentinel`；未检出（`ND`/`N.D.`）记 `not_detected`；低于检出限/定量限（`<LOD`/`BDL`/`BQL`）记 `below_LOD`；越界值保留原值并打 `OUT_OF_BOUNDS` 标记。
-2. **十进制单位换算与 SI 大小写守卫**：`mW` 与 `MW` 严格区分大小写；支持仿射换算 `{"factor": 1, "offset": 273.15}` 与排版科学计数法（如 `1.20×10⁻³ mW`），保留 `m²` 等单位幂次；行内单位与单位列冲突标 `UNIT_CONFLICT` 并保留原值待核。
-3. **主键、前导零与日期保真**：编号/批次列设 `identifier_or_text` 保留前导零（`000` ≠ `0`）；仅在确认组合键唯一性后启用 `dedup_policy.enabled`，明确 `keep`（`first`/`last`/`most_complete`）则逐列记录被舍弃值至 `cleaning-audit-log.csv` 与 `record-map.csv`；无歧义日期转 ISO，月日歧义保留原文并标 `AMBIGUOUS_DATE`。
-4. **不可读文件诚实隔离**：损坏/二进制文件记录在 `exceptions[]`（`source_rel` + 原因），不编造数据。详尽参数与边界案例见 [references/domain-rules.md](references/domain-rules.md) 与 [assets/clean-spec-template.json](assets/clean-spec-template.json)。
+### 六条清洗保真红线
+1. **独立 `unit_column` 精确十进制 SI 换算**：严格区分 SI 大小写（`mW` ≠ `MW`、`m` ≠ `M`），全程 `Decimal` 零浮点漂移，支持仿射换算（`{"factor": 1, "offset": 273.15}`）并在换算后同步更新单位列；行内单位与单位列冲突标 `UNIT_CONFLICT` 保留原值。
+2. **排版科学计数法与单位幂次安全**：准确解析 `1.20×10⁻³ mW` / `1.2x10^-3 mW`，绝不把 `m²`/`cm⁻²` 误算为数值幂次；不完整表达式保留原文不猜数。
+3. **五态严格分离、零静默填补**：真值 `0` 保留为数值 `0`；空白记 `missing_entry`；哨兵码记 `invalid_sentinel`；`ND` 记 `not_detected`；`<LOD`/`BDL` 记 `below_LOD`（空数值格 + `*_status` 列，绝不均值/0 填补）。
+4. **前导零主键与日期保真**：主键/编号设 `identifier_or_text` 保留 `000`/`007`；不完整复合主键保留不误并；无歧义日期转 `YYYY-MM-DD`，歧义斜杠日期（如 `03/04/2025`）保留原值并标 `AMBIGUOUS_DATE`。
+5. **物理/质控越界仅打标不删行**：超出 `[physical_min, physical_max]` 写入 `*_qc_flag` 与 `cleaning-audit-log.csv`，保留原值；损坏/二进制文件写入 `exceptions[]`。
+6. **表文零漂移反算**：报告与 `quality-summary.json` 100% 重读落盘清洗 CSV 反算，绝不修改 `/input/`。
 
-## 三、构建交付与独立终验（`build` + `verify`）
+## 三、构建、反算与独立终验（`build` + `verify`）
 
 ```bash
-# 2) 执行声明式清洗、行/单元格对账、生成质量报告与复现脚本
-python3 -B "$ENGINE" build --case "$CASE" --input "$INPUT" --work "$WORK" --output "$OUT" \
-  --spec "$SPEC" --index "$WORK/material-index.json"
+python3 -B "$SKILL_DIR/scripts/clean_engine.py" build \
+  --spec "$WORK/clean-spec.json" --case "$CASE" --input "$INPUT" \
+  --index "$WORK/material-index.json" --work "$WORK" --output "$OUT"
 
-# 3) 独立核验输入不可变性、产出清单与交付哈希
 python3 -B "$OUT/verify_delivery.py" --input-dir "$INPUT" --report "$WORK/delivery-review.json"
 ```
 
-## 四、`output_contract` 合规与交付清点
-
-- **精确契约映射**：`result.json` 自动锁定 `$CASE` 的 `case_id` 并映射 `status` 枚举；若工单要求自定义顶层键（`required_fields`），在 `contract_fields`（或 `result_extra`）中填入非空真实值；若要求特定输出文件名（`required_files`），单表自动镜像 `cleaned_table.csv` 与 `cleaning-audit-log.json`，其余自定义文件名通过 `file_map`（如 `{"clean.csv": "cleaned/raw_table_cleaned.csv"}`）精确落盘，确保无未替换的早期检查点与占位符。
-- **软告警与硬失败分离**：保留的歧义单元格（`AMBIGUOUS_DATE`/`UNIT_CONFLICT`/`retained_conflict`）和叙述性措辞提醒记入 `warnings[]` 与 `data-quality-report.md`，不误将完整有效交付降级为 `partial`；仅当存在未处理表、缺失必交文件、行对账失败或契约不合法等硬错误时才标记 `partial`。
-- **交付前抽检**：核对 `validation.json`（`passed=true`）、`result.json`（`status` 为完成态）、`record-map.csv`（`rows_raw - dedup_removed == rows_cleaned`）、`cleaned/` 与 `data-quality-report.md`；需要完全独立重算复核时可运行 `reproduce_clean.py`。
+## 四、`output_contract` 合规清单
+- **精确 `case_id` 与字段映射**：`result.json` 自动锁定 `$CASE` 的 `case_id` 与允许 `status` 枚举；额外 `required_fields` 写入 `contract_fields`（或 `result_extra`）。
+- **必交文件别名与 `file_map`**：单表自动按契约镜像 `cleaned_table.csv` / `cleaned.csv` 及 `cleaning-audit-log.json`；其他自定义路径写入 `file_map`（如 `{"clean.csv": "cleaned/raw_table_cleaned.csv"}`）。
+- **软告警不降级**：歧义日期、未映射单位保留、越界打标及措辞提醒写入 `warnings[]`，绝不将有效交付误降级为 `partial` 或导致 `verify_delivery.py` 失败；最终确认 `validation.json` 中 `passed=true` 且核心产物齐全。
