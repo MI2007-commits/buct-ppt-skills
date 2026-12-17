@@ -1,4 +1,4 @@
-# 学术 PPT 工程领域规则与规格字段字典（v2.0）
+# 学术 PPT 工程领域规则与规格字段字典（v4.0.0）
 
 ## 1. 证据锚定与易混数据核对
 - **物理定位规则**：PDF 锚点填 `page` 与 `locator: "p. 3"`（二者必须一致）；Markdown 填精确唯一章节标题或 `L8-L12`；CSV/纯文本填行号 `L3`；源 PPTX 填 `slide` 与 `locator: "Slide 2"`。同一范围内重复短句须补上下文消除歧义。
@@ -25,4 +25,5 @@
 - **控时**：`time_budget_minutes >= 3` 时，`usable_seconds = time_budget_minutes * 60 - 60`，`page-audit.json` 同时核算计划秒数与口语语速估算时长（英文约 135 词/分、中文约 210 字/分）。
 - **结构化讲稿**：`speaker_notes` 可填纯字符串，也可填 `{"transition": "承上启下句", "emphasis": "读图与核心结论强调", "backup": "延伸细节与边界提醒"}`；讲稿内计时提示（如 `60 seconds`、`Slide 2`）不会误触发论文数值报错；若讲稿与要点 Jaccard > 0.72 会给出非阻断去复读预警。
 - **省略日志与敌对 Q&A**：顶层可写 `omitted_items: ["省略内容及原因"]` 与 `backup_qa: [{"question": "混杂因素/外推性提问", "answer": "有据回应"}]`，自动汇入 `speaker-notes.md` 与 `result.json`。
-- **标题/页脚零误伤 `fixfit`**：`from_template` 模式下 LibreOffice 导出真 PDF 后，PyMuPDF 排除页眉/页脚安全带仅检出正文区真实出界，最多执行 2 轮温和正文缩调（严禁触碰 `idx == 0` 标题、页脚/页码占位符与母版继承字号，正文保底 `>= 13 pt`），修复轨迹写入 `page-audit.json["fixfit_repairs"]`。
+- **标题/页脚零误伤 `fixfit` 与 PyMuPDF PDF 几何审计**：`from_template` 模式下 LibreOffice 导出真 PDF 后，PyMuPDF 自动执行两项后验检查：(1) 排除页眉/页脚安全带检出正文区真实出界并最多执行 2 轮温和正文缩调（严禁触碰 `idx == 0` 标题、页脚/页码占位符与母版继承字号，正文保底 `>= 13 pt`）；(2) 实测每页真实文本块与前景图边界框，检测文本-文本重叠、文本-图像重叠、页外裁切与拥挤溢出，输出至 `page-audit.json["pages"][i]["pdf_geometry"]` 与 `pdf_geometry_summary`（均为非阻断提示，缺少 LibreOffice/PyMuPDF 时静默跳过）。
+- **CI 区间与讲稿一致性非阻断审计**：自动核对显式置信区间（如 `95% CI [1.5, 2.7]`、`95% 置信区间（−2.5，−1.1）`）的端点顺序、置信水平及讲稿 `±` 误差与正文/原引的一致性，异常写入 `warnings[]` 与 `claim-source-map.json["ci_notes_warnings"]`，绝不阻断交付或降级为 `partial`。

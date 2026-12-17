@@ -250,6 +250,83 @@ class TestPpt08V31(unittest.TestCase):
                 "talk_custom.pptx",
             )
 
+    def test_v312_rejects_percent_coercion_and_tracks_strict_evidence_coverage(self) -> None:
+        paper_md = (
+            "# Abstract\n"
+            "Solvent-assisted depolymerization across 64 batches achieved 91.4% monomer recovery.\n"
+            "## Methods\n"
+            "Reactions ran in 50 mL reactors (n = 64).\n"
+        )
+        anc1 = {
+            "source_rel": "paper.md",
+            "locator": "Abstract",
+            "quote": "Solvent-assisted depolymerization across 64 batches achieved 91.4% monomer recovery.",
+        }
+        # Unit check: '64 batches' + '91.4%' in same paragraph must NOT authorize '64%'
+        ev.check_slide({"title": "Achieved 91.4% across 64 batches", "source_anchors": [anc1]}, {"paper.md": paper_md}, Path("."))
+        with self.assertRaises(ValueError):
+            ev.check_slide({"title": "Monomer recovery rate is 64%", "source_anchors": [anc1]}, {"paper.md": paper_md}, Path("."))
+
+        # E2E check: default mode warns + lowers coverage_ratio (<1.0); --strict returns exit 1
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            inp, work, out_def, out_str = root / "in", root / "work", root / "out_def", root / "out_str"
+            inp.mkdir()
+            (inp / "paper.md").write_text(paper_md, encoding="utf-8")
+            (inp / "case.json").write_text(json.dumps({"case_id": "PCT_V312"}), encoding="utf-8")
+            r1 = subprocess.run([sys.executable, "-B", str(ENGINE), "init", "--case", str(inp / "case.json"), "--input", str(inp), "--work", str(work), "--output", str(out_def)], capture_output=True, text=True)
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            spec = {
+                "case_id": "PCT_V312",
+                "mode": "from_template",
+                "deck_title": "Percent Coercion Guard",
+                "slides": [
+                    {
+                        "slide_number": 1,
+                        "layout_index": 0,
+                        "narrative_role": "title",
+                        "title": "Monomer Recovery",
+                        "bullets": ["The monomer recovery rate is 64%."],
+                        "speaker_notes": "Introduce the recovery result.",
+                        "source_anchors": [anc1],
+                    },
+                    {
+                        "slide_number": 2,
+                        "layout_index": 1,
+                        "narrative_role": "methods",
+                        "title": "Reactor Scale",
+                        "bullets": ["Reactions ran in 50 mL reactors (n = 64)."],
+                        "speaker_notes": "Describe the 50 mL reactor scale.",
+                        "source_anchors": [{"source_rel": "paper.md", "locator": "Methods", "quote": "Reactions ran in 50 mL reactors (n = 64)."}],
+                    },
+                ],
+            }
+            sp = work / "spec.json"
+            sp.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+
+            r_def = subprocess.run(
+                [sys.executable, "-B", str(ENGINE), "build", "--spec", str(sp), "--case", str(inp / "case.json"), "--input", str(inp), "--index", str(work / "material-index.json"), "--work", str(work), "--output", str(out_def), "--no-preview"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(r_def.returncode, 0, r_def.stdout + r_def.stderr)
+            self.assertIn("BUILD NEEDS_FIX", r_def.stdout)
+            self.assertIn("[FIX]:", r_def.stdout)
+            val_def = json.loads((out_def / "validation.json").read_text(encoding="utf-8"))
+            self.assertTrue(val_def.get("needs_fix"))
+            self.assertTrue(any("64%" in w for w in val_def["warnings"]), val_def["warnings"])
+            res_def = json.loads((out_def / "result.json").read_text(encoding="utf-8"))
+            ec = res_def["evidence_coverage"]
+            self.assertEqual(ec["slides_strict_evidence_passed"], 1)
+            self.assertEqual(ec["coverage_ratio"], 0.5)
+
+            r_str = subprocess.run(
+                [sys.executable, "-B", str(ENGINE), "build", "--spec", str(sp), "--case", str(inp / "case.json"), "--input", str(inp), "--index", str(work / "material-index.json"), "--work", str(work), "--output", str(out_str), "--no-preview", "--strict"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(r_str.returncode, 1)
+            val_str = json.loads((out_str / "validation.json").read_text(encoding="utf-8"))
+            self.assertTrue(any("64%" in e for e in val_str["errors"]), val_str["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

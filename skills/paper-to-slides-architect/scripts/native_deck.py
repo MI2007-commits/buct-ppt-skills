@@ -1042,3 +1042,229 @@ def fixfit_slides(pptx_path, page_numbers, pass_idx=1):
     return repairs
 
 
+def _load_pymupdf():
+    """Safely load PyMuPDF (`pymupdf` first, `fitz` fallback) without stdout pollution."""
+    import contextlib
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            import pymupdf as _pm  # type: ignore
+            return _pm
+        except ImportError:
+            try:
+                import fitz as _pm  # type: ignore
+                return _pm
+            except ImportError:
+                return None
+
+
+def audit_pdf_page_geometry(pg, page, n):
+    """Post-render PyMuPDF geometry audit inspecting real rendered text & image bounding boxes.
+
+    Detects:
+      - text-block vs text-block overlaps
+      - text-block vs foreground-image overlaps (ignoring full-canvas backgrounds & header/footer banners)
+      - out-of-page text span & foreground image clipping
+      - dense text overflow / extreme crowding
+    Populates `page["pdf_geometry"]` and returns advisory warnings (non-blocking).
+    """
+    advisories = []
+    if not hasattr(pg, "rect"):
+        page["pdf_geometry"] = {"available": False}
+        return advisories
+    pw, ph = float(pg.rect.width), float(pg.rect.height)
+    if pw <= 0 or ph <= 0:
+        page["pdf_geometry"] = {"available": False}
+        return advisories
+
+    pm_mod = _load_pymupdf()
+    clip_kw = {}
+    if pm_mod is not None and hasattr(pm_mod, "INFINITE_RECT"):
+        clip_kw = {"clip": pm_mod.INFINITE_RECT()}
+    try:
+        raw_dict = pg.get_text("dict", flags=0, **clip_kw)
+    except TypeError:
+        raw_dict = pg.get_text("dict", flags=0)
+    blocks = raw_dict.get("blocks", []) if isinstance(raw_dict, dict) else []
+
+    text_boxes = []
+    text_lines = []
+    all_runs = []
+    clipped_text = 0
+    clipped_body_text = 0
+    total_chars = 0
+
+    for blk in blocks:
+        if blk.get("type", 0) != 0:
+            continue
+        blk_spans = []
+        for ln in blk.get("lines", []):
+            ln_spans = [s for s in ln.get("spans", []) if str(s.get("text", "")).strip()]
+            if not ln_spans:
+                continue
+            lx0 = min(float(s["bbox"][0]) for s in ln_spans)
+            ly0 = min(float(s["bbox"][1]) for s in ln_spans)
+            lx1 = max(float(s["bbox"][2]) for s in ln_spans)
+            ly1 = max(float(s["bbox"][3]) for s in ln_spans)
+            lsnip = re.sub(r"\s+", " ", " ".join(str(s["text"]).strip() for s in ln_spans)).strip()
+            if lx1 - lx0 >= 4.0 and ly1 - ly0 >= 4.0:
+                text_lines.append({"bbox": (lx0, ly0, lx1, ly1), "text": lsnip[:48]})
+            blk_spans.extend(ln_spans)
+        if not blk_spans:
+            continue
+        x0 = min(float(s["bbox"][0]) for s in blk_spans)
+        y0 = min(float(s["bbox"][1]) for s in blk_spans)
+        x1 = max(float(s["bbox"][2]) for s in blk_spans)
+        y1 = max(float(s["bbox"][3]) for s in blk_spans)
+        snippet = re.sub(r"\s+", " ", " ".join(str(s["text"]).strip() for s in blk_spans)).strip()
+        total_chars += len(snippet)
+        if x1 - x0 >= 4.0 and y1 - y0 >= 4.0:
+            text_boxes.append({"bbox": (x0, y0, x1, y1), "text": snippet[:48]})
+        for s in blk_spans:
+            all_runs.append(s)
+            sx0, sy0, sx1, sy1 = [float(v) for v in s["bbox"]]
+            if sx0 < -4.0 or sy0 < -2.5 or sx1 > pw + 4.0 or sy1 > ph + 2.5:
+                clipped_text += 1
+                if not (sy1 <= ph * 0.14 or sy0 >= ph * 0.89):
+                    clipped_body_text += 1
+
+    # Collect deduplicated foreground images (excluding full-slide backgrounds, hairlines & tiny bullets)
+    page_area = pw * ph
+    raw_img_rects = []
+    try:
+        for info in (pg.get_image_info(xrefs=True) or []):
+            bb = info.get("bbox")
+            if bb and len(bb) == 4:
+                raw_img_rects.append(tuple(float(v) for v in bb))
+    except Exception:
+        pass
+    if not raw_img_rects:
+        for blk in blocks:
+            if blk.get("type") == 1 and blk.get("bbox") and len(blk["bbox"]) == 4:
+                raw_img_rects.append(tuple(float(v) for v in blk["bbox"]))
+
+    fg_images = []
+    clipped_images = []
+    for ix0, iy0, ix1, iy1 in raw_img_rects:
+        iw, ih = ix1 - ix0, iy1 - iy0
+        if iw < 18.0 or ih < 18.0:
+            continue
+        if (iw * ih) >= 0.78 * page_area or (iw >= 0.92 * pw and ih >= 0.85 * ph):
+            continue
+        if iw >= 0.88 * pw and ih <= 0.20 * ph and (iy1 <= 0.22 * ph or iy0 >= 0.78 * ph):
+            continue
+        if any(abs(ix0 - e[0]) < 4 and abs(iy0 - e[1]) < 4 and abs(ix1 - e[2]) < 4 and abs(iy1 - e[3]) < 4 for e in fg_images):
+            continue
+        fg_images.append((ix0, iy0, ix1, iy1))
+        if ix0 < -6.0 or iy0 < -6.0 or ix1 > pw + 6.0 or iy1 > ph + 6.0:
+            clipped_images.append([round(ix0, 1), round(iy0, 1), round(ix1, 1), round(iy1, 1)])
+
+    def _overlap(a, b):
+        ox = min(a[2], b[2]) - max(a[0], b[0])
+        oy = min(a[3], b[3]) - max(a[1], b[1])
+        if ox <= 0 or oy <= 0:
+            return 0.0, 0.0, 0.0
+        return ox, oy, ox * oy
+
+    # Line-level overlap catches colliding textboxes even when MuPDF merges them into one text block
+    text_overlaps = []
+    for i in range(len(text_lines)):
+        a = text_lines[i]
+        ab = a["bbox"]
+        ha = ab[3] - ab[1]
+        area_a = max(1.0, (ab[2] - ab[0]) * ha)
+        for j in range(i + 1, len(text_lines)):
+            b = text_lines[j]
+            bb = b["bbox"]
+            hb = bb[3] - bb[1]
+            ox, oy, inter = _overlap(ab, bb)
+            if ox > 8.0 and oy > max(3.5, 0.30 * min(ha, hb)):
+                area_b = max(1.0, (bb[2] - bb[0]) * hb)
+                ratio = inter / min(area_a, area_b)
+                if ratio >= 0.15:
+                    text_overlaps.append({
+                        "a": a["text"],
+                        "b": b["text"],
+                        "overlap_ratio": round(ratio, 3),
+                    })
+                    if len(text_overlaps) >= 6:
+                        break
+        if len(text_overlaps) >= 6:
+            break
+
+    text_image_overlaps = []
+    for tb in text_boxes:
+        ab = tb["bbox"]
+        # Intentional top/bottom header or footer banner overlays are not collisions
+        if ab[3] <= ph * 0.16 or ab[1] >= ph * 0.86:
+            continue
+        area_t = max(1.0, (ab[2] - ab[0]) * (ab[3] - ab[1]))
+        for ib in fg_images:
+            if ib[3] <= ph * 0.16 or ib[1] >= ph * 0.86:
+                continue
+            ox, oy, inter = _overlap(ab, ib)
+            if ox > 10.0 and oy > 4.0 and (inter / area_t) >= 0.15:
+                text_image_overlaps.append({
+                    "text": tb["text"],
+                    "image_bbox": [round(v, 1) for v in ib],
+                    "overlap_ratio": round(inter / area_t, 3),
+                })
+                if len(text_image_overlaps) >= 6:
+                    break
+        if len(text_image_overlaps) >= 6:
+            break
+
+    text_area_sum = sum(max(0.0, (b["bbox"][2] - b["bbox"][0]) * (b["bbox"][3] - b["bbox"][1])) for b in text_boxes)
+    coverage = round(min(1.0, text_area_sum / page_area), 3)
+    min_pt = round(min((float(s["size"]) for s in all_runs), default=0.0), 2)
+    dense_overflow = bool(
+        clipped_body_text > 0
+        or (coverage > 0.62 and total_chars > 900)
+        or (0 < min_pt < 9.5)
+    )
+
+    page["pdf_geometry"] = {
+        "available": True,
+        "page_pt": [round(pw, 1), round(ph, 1)],
+        "text_blocks": len(text_boxes),
+        "foreground_images": len(fg_images),
+        "text_overlaps": text_overlaps,
+        "text_image_overlaps": text_image_overlaps,
+        "clipped_text_count": clipped_text,
+        "clipped_body_text_count": clipped_body_text,
+        "clipped_image_count": len(clipped_images),
+        "clipped_images": clipped_images[:4],
+        "dense_overflow": dense_overflow,
+        "text_coverage_ratio": coverage,
+        "min_text_pt": min_pt,
+    }
+
+    if text_overlaps:
+        advisories.append(f"p{n}: pdf_geometry text-text overlap ({len(text_overlaps)})")
+    if text_image_overlaps:
+        advisories.append(f"p{n}: pdf_geometry text-image overlap ({len(text_image_overlaps)})")
+    if clipped_body_text > 0:
+        advisories.append(f"p{n}: pdf_geometry clipped body text spans ({clipped_body_text})")
+    if clipped_images:
+        advisories.append(f"p{n}: pdf_geometry clipped foreground images ({len(clipped_images)})")
+    if dense_overflow:
+        advisories.append(f"p{n}: pdf_geometry dense overflow (coverage={coverage}, min_pt={min_pt})")
+    return advisories
+
+
+def summarize_pdf_geometry(pages):
+    """Aggregate per-page pdf_geometry blocks into a compact deck-level summary."""
+    audited = [p for p in (pages or []) if isinstance(p.get("pdf_geometry"), dict) and p["pdf_geometry"].get("available")]
+    if not audited:
+        return {"available": False, "pages_audited": 0}
+    return {
+        "available": True,
+        "pages_audited": len(audited),
+        "text_overlap_pages": [p["page"] for p in audited if p["pdf_geometry"].get("text_overlaps")],
+        "text_image_overlap_pages": [p["page"] for p in audited if p["pdf_geometry"].get("text_image_overlaps")],
+        "clipped_text_pages": [p["page"] for p in audited if p["pdf_geometry"].get("clipped_body_text_count", 0) > 0],
+        "clipped_image_pages": [p["page"] for p in audited if p["pdf_geometry"].get("clipped_image_count", 0) > 0],
+        "dense_overflow_pages": [p["page"] for p in audited if p["pdf_geometry"].get("dense_overflow")],
+    }
+
+
+

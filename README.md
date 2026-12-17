@@ -1,11 +1,17 @@
-# 北化分站第二期 · 学术 PPT Skills
+# 北化分站第二期 · 科研全栈 Skills（v4.0.0）
 
-三个独立的学术演示工具，版本均为 **v3.1.0**。各目录的 SKILL.md 说明调用方式，SUBMISSION.md 介绍用途和验证方法。
+覆盖数据清洗、统计分析、科研可视化、多步骤分析、系列图风格统一、图中文字双语排版与学术演示稿全流程，全部 9 项 Skill 已升级至 **v4.0.0** 并通过离线回归单测（410/410）与 14 项洁净室预检。
 
-| 任务 | Skill | 本地复现 |
-| --- | --- | --- |
-| 论文转学术 PPT | [paper-to-slides-architect](skills/paper-to-slides-architect/SKILL.md) | [测试说明](skills/paper-to-slides-architect/benchmarks/BENCHMARK.md) |
-| 学术 PPT 生成与编辑 | [academic-slide-editor](skills/academic-slide-editor/SKILL.md) | [测试说明](skills/academic-slide-editor/benchmarks/BENCHMARK.md) |
-| 学术 PPT 模板与格式适配 | [slide-template-adapter](skills/slide-template-adapter/SKILL.md) | [测试说明](skills/slide-template-adapter/benchmarks/BENCHMARK.md) |
+| 题号 | 任务 | Skill | 版本 | 评测基准 |
+| --- | --- | --- | --- | --- |
+| 01 | 科研数据清洗与处理 | [scientific-data-cleaner](skills/scientific-data-cleaner/SKILL.md) | v4.0.0 | [BENCHMARK](skills/scientific-data-cleaner/benchmarks/BENCHMARK.md) |
+| 02 | 统计分析与结果解读 | [statistical-analysis-interpreter](skills/statistical-analysis-interpreter/SKILL.md) | v4.0.0 | [BENCHMARK](skills/statistical-analysis-interpreter/benchmarks/BENCHMARK.md) |
+| 03 | 科研数据可视化 | [research-data-visualizer](skills/research-data-visualizer/SKILL.md) | v4.0.0 | [BENCHMARK](skills/research-data-visualizer/benchmarks/BENCHMARK.md) |
+| 04 | 科研多步骤数据分析 | [multistep-scientific-data-analysis](skills/multistep-scientific-data-analysis/SKILL.md) | v4.0.0 | [BENCHMARK](skills/multistep-scientific-data-analysis/benchmarks/BENCHMARK.md) |
+| 05 | 科研绘图·系列图素材与风格统一 | [figure-series-style-unifier](skills/figure-series-style-unifier/SKILL.md) | v4.0.0 | [BENCHMARK](skills/figure-series-style-unifier/benchmarks/BENCHMARK.md) |
+| 06 | 科研绘图·文字修正与中英双语排版 | [figure-text-bilingual-fixer](skills/figure-text-bilingual-fixer/SKILL.md) | v4.0.0 | [BENCHMARK](skills/figure-text-bilingual-fixer/benchmarks/BENCHMARK.md) |
+| 08 | 论文转学术 PPT | [paper-to-slides-architect](skills/paper-to-slides-architect/SKILL.md) | v4.0.0 | [BENCHMARK](skills/paper-to-slides-architect/benchmarks/BENCHMARK.md) |
+| 09 | 学术 PPT 生成与编辑 | [academic-slide-editor](skills/academic-slide-editor/SKILL.md) | v4.0.0 | [BENCHMARK](skills/academic-slide-editor/benchmarks/BENCHMARK.md) |
+| 10 | 学术 PPT 模板与格式适配 | [slide-template-adapter](skills/slide-template-adapter/SKILL.md) | v4.0.0 | [BENCHMARK](skills/slide-template-adapter/benchmarks/BENCHMARK.md) |
 
-原作署名为 Research Skill Contributors，许可证见各目录的 LICENSE.txt。团队分工为队友开发与迭代，仓库维护者负责发布、复核与提交。子目录 README 中的旧版标题沿用原始交付内容，版本号以 SKILL.md 元数据为准。平台提交包另含指向对应 Git 提交的 GITHUB_URL.txt。
+各子目录根目录均包含 SKILL.md、SUBMISSION.md、LICENSE.txt（MIT）与离线测试套件。平台提交包内附指向对应不可变 Git 提交目录的 GITHUB_URL.txt。

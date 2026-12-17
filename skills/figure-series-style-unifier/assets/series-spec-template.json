@@ -1,0 +1,52 @@
+{
+  "case_id": "G01_TEMPLATE",
+  "style_tokens": {
+    "font_family": "DejaVu Sans",
+    "primary_color": "#0072B2",
+    "secondary_color": "#D55E00",
+    "accent_color": "#009E73",
+    "background": "#FFFFFF",
+    "stroke_width": "1.5"
+  },
+  "assets_map": {
+    "reader": "series/reader.svg"
+  },
+  "asset_bindings": {
+    "series/series_a.svg": [
+      {
+        "target_id": "slot",
+        "asset": "series/reader.svg",
+        "stage": "read"
+      }
+    ],
+    "series/series_b.svg": [
+      {
+        "target_id": "slot",
+        "asset": "series/reader.svg",
+        "stage": "read"
+      }
+    ]
+  },
+  "protected_by_file": {
+    "series/series_a.svg": [
+      "N=24"
+    ],
+    "series/series_b.svg": [
+      "N=35"
+    ]
+  },
+  "target_svgs": [
+    "series/series_a.svg",
+    "series/series_b.svg"
+  ],
+  "delivered_figures": [],
+  "image_requests": [],
+  "color_remapping": {
+    "#bb0000": "#016e69",
+    "#0000ff": "#016e69"
+  },
+  "term_replacements": {
+    "Signal": "Response"
+  },
+  "contract_fields": {}
+}

@@ -129,6 +129,14 @@ def _unit_from_col_header(hdr: str) -> str:
     return ""
 
 
+def _resolve_hdr_col_units(hdr_cells: list[str]) -> list[str]:
+    col_units = [_unit_from_col_header(h) for h in hdr_cells]
+    for ci, h in enumerate(hdr_cells):
+        if not col_units[ci] and ci > 0 and col_units[ci - 1] and re.search(r"(?:^|[_\s\-])(?:sd|std|se|sem|err|error|ci)$", h.strip(), re.I):
+            col_units[ci] = col_units[ci - 1]
+    return col_units
+
+
 def _extract_table_row_column_units(lines: list[str], start: int, end: int, source_rel: str) -> list[tuple[str, str]]:
     """When an anchor matches a Markdown table row or CSV/TSV row, bind each column's declared header unit
     STRICTLY to the unitless number in that exact column (never loosening cross-unit mismatch checks)."""
@@ -144,7 +152,7 @@ def _extract_table_row_column_units(lines: list[str], start: int, end: int, sour
         hdr_idx += 1
         if hdr_idx <= end and lines[hdr_idx].strip().startswith("|"):
             hdr_cells = [c.strip() for c in lines[hdr_idx].strip().strip("|").split("|")]
-            col_units = [_unit_from_col_header(h) for h in hdr_cells]
+            col_units = _resolve_hdr_col_units(hdr_cells)
             for r_i in range(max(hdr_idx + 1, start), min(len(lines), end + 1)):
                 ln = lines[r_i].strip()
                 if not ln.startswith("|") or re.fullmatch(r"[\|\s:\-]+", ln):
@@ -159,7 +167,7 @@ def _extract_table_row_column_units(lines: list[str], start: int, end: int, sour
         delim = "\t" if source_rel.lower().endswith(".tsv") else ","
         try:
             hdr_cells = next(csv.reader([lines[0]], delimiter=delim))
-            col_units = [_unit_from_col_header(h) for h in hdr_cells]
+            col_units = _resolve_hdr_col_units(hdr_cells)
             for r_i in range(max(1, start), min(len(lines), end + 1)):
                 cells = next(csv.reader([lines[r_i]], delimiter=delim))
                 for ci, cell in enumerate(cells):
@@ -325,12 +333,11 @@ def check_slide(slide,texts,root):
         for limit in inequalities(line):
             if limit not in cited_limits:raise ValueError("unsupported threshold direction: "+"".join(limit))
     matched=[]
-    span_has_pct = [("%" in x["context"] or "pct" in x["context"].lower() or "fe (%)" in x["context"].lower()) for x in spans]
     for num,unit in dict.fromkeys(claims):
         where=[
             j+1 for j,v in enumerate(values)
             if any(
-                n==num and (not unit or u==unit or (unit=="%" and not u and span_has_pct[j]))
+                n==num and (not unit or u==unit)
                 for n,u in v
             )
         ]
@@ -364,4 +371,139 @@ def check_slide(slide,texts,root):
     if slide.get("seconds") is not None and (not math.isfinite(float(slide["seconds"])) or float(slide["seconds"])<=0):
         raise ValueError("seconds must be positive")
     return {"slide":slide.get("slide_number"),"anchors":spans,"metrics":matched,"links":links,"chart":rows,"crop":crop}
+
+
+def _paired_uncertainties(text):
+    """Keep estimate, +/- spread, and shared unit bound together."""
+    for match in re.finditer(
+        r"([+\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?\s*[μµA-Za-z°%‰²³/]*?)\s*(?:±|\+/-)\s*"
+        r"((?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?\s*[μµA-Za-z°%‰²³/]*)",
+        norm(text),
+    ):
+        a = quantities(match[1])
+        b = quantities(match[2])
+        if a and b:
+            if a[0][1] and b[0][1] and a[0][1] != b[0][1]:
+                continue
+            yield (a[0][0], b[0][0], a[0][1] or b[0][1])
+
+
+def _intervals(text):
+    """Extract explicit confidence intervals (level, lo, hi) preserving endpoint order."""
+    number = r"[+\-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?"
+    ci = (
+        r"(?<![A-Za-z0-9_.])(?:(\d+(?:\.\d+)?)\s*%\s*)?"
+        r"(?:CI|confidence interval|置信区间)\s*[:：=]?\s*[\[(（]\s*"
+        rf"({number})\s*[,，]\s*({number})\s*[\])）]"
+    )
+    for m in re.finditer(ci, norm(text), re.I):
+        if len(quantities(m[0])) == 2 + bool(m[1]):
+            lo_q = quantities(m[2])
+            hi_q = quantities(m[3])
+            if lo_q and hi_q:
+                yield (m[1], lo_q[0][0], hi_q[0][0])
+
+
+def _unsupported_interval(line, cited):
+    """Return True if line declares an explicit CI that conflicts with cited explicit CIs."""
+    return bool(cited) and any(
+        not any((not level or level == c) and (lo, hi) == (x, y) for c, x, y in cited)
+        for level, lo, hi in _intervals(line)
+    )
+
+
+def audit_ci_and_notes_consistency(slide, spans):
+    """Non-blocking advisory audit for CI interval fidelity and speaker-note consistency.
+
+    Checks:
+      1. Reversed CI endpoints (lo > hi) anywhere in slide text or speaker notes.
+      2. Interleaved CI limits or confidence-level mismatch against cited anchors or claim_links.
+      3. Paired estimate +/- spread or CI discrepancies in speaker_notes vs anchors / slide body.
+    Returns a list of advisory warning strings; never raises.
+    """
+    advisories = []
+    try:
+        snum = slide.get("slide_number", "?")
+        def _clean(s):
+            return re.sub(r"\*\*([^*]+)\*\*", r"\1", str(s or ""))
+
+        notes_str = _clean(format_speaker_notes(slide.get("speaker_notes", "")))
+        body_parts = [_clean(slide.get("title", "")), _clean(slide.get("caption", ""))]
+        body_parts.extend(_clean(b) for b in (slide.get("bullets") or []))
+        for kc in slide.get("kpi_cards") or []:
+            if isinstance(kc, dict):
+                for kf in ("label", "value", "delta"):
+                    if kc.get(kf) is not None:
+                        body_parts.append(_clean(kc[kf]))
+        tbl = slide.get("table")
+        if isinstance(tbl, dict) and not tbl.get("source_rel"):
+            body_parts.extend(_clean(h) for h in (tbl.get("headers") or []))
+            for row in tbl.get("rows") or []:
+                if isinstance(row, list):
+                    body_parts.extend(_clean(c) for c in row)
+
+        anchor_contexts = [str(sp.get("context") or sp.get("quote") or "") for sp in (spans or []) if isinstance(sp, dict)]
+        known_ci = {v for ctx in anchor_contexts for v in _intervals(ctx)}
+        known_pm = {v for ctx in anchor_contexts for v in _paired_uncertainties(ctx)}
+
+        # 1. Reversed CI endpoints anywhere on slide or notes
+        for label, line in [("slide", p) for p in body_parts] + [("speaker_notes", notes_str)]:
+            for level, lo, hi in _intervals(line):
+                try:
+                    if float(lo) > float(hi):
+                        advisories.append(
+                            f"Slide {snum} ({label}): reversed CI interval [{lo}, {hi}]"
+                        )
+                except ValueError:
+                    pass
+
+        # 2. CI interval mismatch against cited explicit CIs
+        if known_ci:
+            for p in body_parts:
+                if _unsupported_interval(p, known_ci):
+                    advisories.append(
+                        f"Slide {snum}: CI interval or confidence level in slide text differs from cited anchor interval"
+                    )
+                    break
+            if notes_str and _unsupported_interval(notes_str, known_ci):
+                advisories.append(
+                    f"Slide {snum}: CI interval or confidence level in speaker_notes differs from cited anchor interval"
+                )
+
+        # 3. claim_links scoped CI check
+        for link in slide.get("claim_links") or []:
+            if not isinstance(link, dict):
+                continue
+            phrase = norm(link.get("text", ""))
+            pos = link.get("anchor")
+            if isinstance(pos, int) and 1 <= pos <= len(spans or []):
+                cited_q = str(spans[pos - 1].get("quote") or spans[pos - 1].get("context") or "")
+                scoped_ci = set(_intervals(cited_q))
+                if scoped_ci and _unsupported_interval(phrase, scoped_ci):
+                    advisories.append(
+                        f"Slide {snum}: claim_link CI '{phrase[:60]}' does not match anchor #{pos}"
+                    )
+
+        # 4. Speaker-note consistency with slide body & anchors on paired +/- uncertainties and CIs
+        if notes_str:
+            body_pm = {v for p in body_parts for v in _paired_uncertainties(p)}
+            notes_pm = list(_paired_uncertainties(notes_str))
+            ref_pm = known_pm | body_pm
+            if ref_pm:
+                for est, spr, unit in notes_pm:
+                    if (est, spr, unit) not in ref_pm:
+                        same_est = [r for r in ref_pm if r[0] == est and (not unit or not r[2] or r[2] == unit)]
+                        if same_est:
+                            advisories.append(
+                                f"Slide {snum}: speaker_notes uncertainty {est} ± {spr}{unit} conflicts with slide/source {same_est[0][0]} ± {same_est[0][1]}{same_est[0][2]}"
+                            )
+            body_ci = {v for p in body_parts for v in _intervals(p)}
+            if body_ci and not known_ci and _unsupported_interval(notes_str, body_ci):
+                advisories.append(
+                    f"Slide {snum}: speaker_notes CI interval differs from slide body CI"
+                )
+    except Exception:
+        return []
+    return list(dict.fromkeys(advisories))
+
 

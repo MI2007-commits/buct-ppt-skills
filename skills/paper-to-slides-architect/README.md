@@ -1,15 +1,19 @@
-# 论文转学术 PPT · 1.2
+# 论文转学术 PPT 引擎（`paper-to-slides-architect` v4.0.0）
 
-每个主张连到实际引文及所在行。用 CSV / TSV 生成内嵌数据的原生图表，或在论文明示的 PDF 页上按点坐标截取图像。对照讲稿、页数和渲染文字。
+将科研论文（PDF/Markdown/DOCX）、定量数据表（CSV/TSV）与实验原图转化为面向指定听众、时长和母版约束的可编辑学术 PPT。
 
-需 Python 3.9+、python-pptx、Pillow、PyMuPDF 和命令行可用的 LibreOffice。详见 SKILL.md。assets/deck-spec-template.json 是合成接口示例，不能直接套入真实案例。tests/test_workflow.py 在临时目录创建本地材料并验证基本构建；其快速单测省略渲染，正式运行必须导出 PDF。
+## 核心能力（v4.0.0）
+- **逐字证据锚定与非阻断构建**：每页主张映射物理页/节/行原文，保留原生母版与色板，逐页装饰器与媒体错误隔离，默认模式下绝不因软告警将有效成稿降级为 `partial`。
+- **高信噪比学术视觉组件**：顶部 `kpi_cards` 指标条、左右双栏切换（`media_side`）、比例归一化原生表格、带内嵌工作簿的原生 CSV 图表、自动发现的 PDF 原图裁片（`pdf_crop`）与结构化 `speaker_notes`。
+- **CI 区间与讲稿一致性非阻断审计**：自动核对置信区间端点顺序、置信水平及讲稿 `±` 误差一致性，结果写入 `warnings[]` 与 `claim-source-map.json`。
+- **PyMuPDF 渲染后 PDF 几何审计与安全 `fixfit`**：配合 LibreOffice 与 PyMuPDF 实测渲染 PDF 页的文本重叠、图文碰撞、边缘裁切与拥挤度（输出至 `page-audit.json`），并对正文出界执行标题/页脚零误伤 2 轮微调。
 
-~~~bash
+## 依赖与本地验证
+需要 Python 3.9+、`python-pptx`、`Pillow`（可选 LibreOffice 与 PyMuPDF 用于真 PDF 渲染、联图和几何审计）。详见 [SKILL.md](SKILL.md) 与 [references/domain-rules.md](references/domain-rules.md)。
+
+```bash
 python3 -B -m unittest discover -s tests -v
 python3 -B benchmarks/run_ablation.py
-~~~
+```
 
-三页合成研究简报配套原生柱图，回读工作簿与 PDF。另测页号错误、单位替换、跨段数字、空白截图和重复分类。 数字核对只覆盖可解析的数值与常用单位。OCR、复杂公式、图内文字和因果强度仍须人工核对。
-
-
-对一篇 8 页公开气象论文按页核对，基于文中两个时间窗口建立可编辑图表，并保留图号、说明及逐页证据。 测试来源为 Ben-Bouallègue 等的 [SEEPS4ALL 论文](https://doi.org/10.5194/essd-18-713-2026)，配套自制教学模板。论文和成稿均不随 Skill 分发。测试中逐项核对分母、页码、串组和图表数据。官方评测尚未进行。
+`assets/deck-spec-template.json` 为合成接口样例，真实任务请由 `init` 盘点生成草稿后再填充。数字核对覆盖可解析数值、单位与置信区间，复杂公式、OCR 与科学结论强度仍须研究者复核。
