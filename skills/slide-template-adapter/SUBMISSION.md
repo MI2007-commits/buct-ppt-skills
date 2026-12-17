@@ -1,10 +1,10 @@
-# 学术演示稿模板适配引擎（`slide-template-adapter` v4.1.0）
+# 学术演示稿模板适配引擎（`slide-template-adapter` v4.1.1）
 
 ## 好任务
 研究者需要将已有组会稿迁入新的会议或机构模板（常伴随 4:3 ↔ 16:9 或窄画布尺寸变化与固定页眉/页脚横幅），或直接依据论文、数据表和实验原图套用目标模板新建演示稿。核心挑战在于既要严格继承目标母版与主题 XML、确保图文零出界零横幅遮挡，又要 100% 保留原生图表（含内嵌工作簿）、合并单元格表格、图片裁切、组合图形、超链接与原有讲稿。
 
 ## 好作品
-本 Skill 采用 `init → build + verify` 闭环（入口 [SKILL.md](SKILL.md)，操作细节见 [references/domain-rules.md](references/domain-rules.md)），v4.1.0 在高精度模板迁移引擎基础上完成四项关键升级：
+本 Skill 采用 `init → build + verify` 闭环（入口 [SKILL.md](SKILL.md)，操作细节见 [references/domain-rules.md](references/domain-rules.md)），v4.1.1 在高精度模板迁移引擎基础上完成四项关键升级：
 1. **双模式全场景覆盖**：
    - **模式 A（源稿迁入模板）**：支持 `slides: []` 零配置全册自动迁移（自动对齐 `slide_count_target` 与目标版式）、显式 `slots`（`idx` 或归一化 `box`）精细重排，以及 `adapt_existing` 整页等比缩放；
    - **模式 B（论文/数据套模板新建）**：省略 `starting_deck_rel` 直接基于论文、CSV 图表/表格和实验原图套用 `template_rel` 新建，保留模板原生页脚与页码，并同步享有窄画布收进与横幅避让保护。

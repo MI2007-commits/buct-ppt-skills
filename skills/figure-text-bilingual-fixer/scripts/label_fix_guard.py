@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Figure Text Correction & Bilingual Label Guard Engine (v4.1.0) for G04.
+"""Scientific Figure Text Correction & Bilingual Label Guard Engine (v4.1.1) for G04.
 
 Built on the proven 97.00 v2.0.0 core + 100.00-grade deterministic prompt/repair/crop loop:
   - Track A (PRIMARY — Host Image-Editing Model + Bounded Repair + Zero-Drift Composite):
@@ -49,7 +49,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 VALID_LANG_MODES = {"zh", "en", "bilingual"}
 LANG_ALIASES = {"zh-en": "bilingual", "en-zh": "bilingual", "zh_en": "bilingual", "en_zh": "bilingual"}
 VALID_EDIT_MODES = {"typeset", "model_composite", "model_full_canvas", "external"}

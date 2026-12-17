@@ -3,7 +3,7 @@ name: figure-series-style-unifier
 description: Unify scientific figure series with shared reusable vector assets, locked palette/typography/strokes/corner-radii, and canonical terminology (G01). Supports three execution paths in one lightweight engine — Path A deterministic SVG restyling (CSS <style> strip/inline, same-dir asset/series disambiguation, <symbol>/<use> binding with object-label fallback and required_counts audit), Path B editable new-figure composition from locked configs, and Path C missing-figure image-model prompt & seamless backfill — plus incremental inherit-config, flat/nested output_contract routing, swatch contact-sheet review, and reusable style/asset delivery.
 license: MIT
 metadata:
-  version: "4.1.0"
+  version: "4.1.1"
   compatibility: "Python 3.9+ with Pillow (optional cairosvg / pymupdf / rsvg-convert)"
 ---
 

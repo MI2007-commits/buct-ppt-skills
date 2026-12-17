@@ -3,7 +3,7 @@ name: figure-text-bilingual-fixer
 description: Correct scientific labels, numbers, chemical/math symbols, units, and Chinese/English/bilingual typography on raster figures (G04). Leads with host AI image-editing via deterministic canvas-locked, language-locked, 0-1000 coordinate-anchored edit & surgical repair prompts, 3x zoomed per-label crop inspection, diff heatmaps, and zero-drift feathered back-compositing (guaranteeing outside_changed_pixels == 0), with surgical Pillow typesetting (non-splittable scientific units, CJK+symbol fallback, median-tone sampling) as secondary fallback, plus spotless /app/output hygiene and contract-safe delivery.
 license: MIT
 metadata:
-  version: "4.1.0"
+  version: "4.1.1"
   compatibility: "Python 3.9+ with Pillow (optional fontTools / tesseract)"
 ---
 

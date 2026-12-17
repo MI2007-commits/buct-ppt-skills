@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Figure Series Asset & Style Unification Engine (v4.1.0) for G01.
+"""Scientific Figure Series Asset & Style Unification Engine (v4.1.1) for G01.
 
 Lightweight 2-script championship architecture built on the proven v2.1.0 core:
   - Path A (Restyle SVG): strips/inlines legacy CSS <style> (scoped selectors, :root var(),
@@ -55,7 +55,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 ET.register_namespace("", SVG_NS)

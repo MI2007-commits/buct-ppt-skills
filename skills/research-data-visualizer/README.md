@@ -1,4 +1,4 @@
-# Research Data Visualizer (`research-data-visualizer` v4.1.0)
+# Research Data Visualizer (`research-data-visualizer` v4.1.1)
 
 Lightweight publication-grade research data visualization engine (Python 3.9+ stdlib core + Matplotlib; optional Pillow/SciPy) supporting CSV/TSV/JSON tables and read-only SQLite databases. Generates colorblind-safe editable SVG, vector PDF, 300-DPI PNG, multi-panel composite figures, grayscale/CVD accessibility audits, `figure_data_summary.csv` (including `detail_kind=empty_cell`), standalone captions, `plot_repro.py`, and `verify_data_viz.py`.
 

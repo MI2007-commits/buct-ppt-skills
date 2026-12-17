@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive v4.1.0 tests for figure-text-bilingual-fixer:
+"""Comprehensive v4.1.1 tests for figure-text-bilingual-fixer:
 0-1000 grid overlay, deterministic prompt (--mode edit / --mode repair / --subset / >8 multi-pass),
 inspect (diff_heatmap.png, diff_metrics.json, 3x audit_sheet.png, crops/<id>_compare.png),
 composite via bbox_1000 (outside_changed_pixels == 0), spotless /app/output hygiene,

@@ -1,6 +1,6 @@
 # 本地修订说明
 
-## 4.1.0
+## 4.1.1
 
 - 将因果措辞（`CAUSAL_OVERCLAIM_RE`）与来源措辞（`OVERCLAIM_RE`）正则检查由致命 `errors` 转为 `warnings[]` 与 `uncertainty[]` 提示，避免因自然语言措辞误将完整统计交付降级为 `partial` 或 `FAIL`。
 - 当至少一项主要分析成功估计且无硬故障时，次要不可估计分析记录于 `warnings[]` 与 `unavailable_analyses`，不再误触发 `partial`；缺失必交件、零有效分析或显式 `compare_snapshot` 失配仍诚实标 `partial`。

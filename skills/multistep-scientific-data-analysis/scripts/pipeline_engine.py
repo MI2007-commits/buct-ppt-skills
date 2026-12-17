@@ -2337,7 +2337,7 @@ def _lookup_field(target, hdr, warnings, ctx):
     return None
 
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 
 
 def _match_query_rows(name, cfg, headers, records, columns, rows):
@@ -4909,7 +4909,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Trace scientific analyses from raw records to reports (v4.1.0)."
+        description="Trace scientific analyses from raw records to reports (v4.1.1)."
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     pi = sub.add_parser(

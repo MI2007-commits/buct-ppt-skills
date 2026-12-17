@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native academic slides. Specialist module: adapter, v4.1.0."""
+"""Native academic slides. Specialist module: adapter, v4.1.1."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ import native_deck as native
 import evidence
 import adapter as specialist
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 DEFAULT_PPTX_NAME = "academic-presentation.pptx"
 
 

@@ -1,4 +1,4 @@
-# Scientific Data Cleaner (`scientific-data-cleaner` v4.1.0)
+# Scientific Data Cleaner (`scientific-data-cleaner` v4.1.1)
 
 Lightweight zero-dependency Python 3.9+ declarative scientific data cleaning, separate `unit_column` exact-Decimal SI conversion, superscript scientific notation parsing, 5-state missing/zero separation, cell-level audit logging, and zero-drift quality report reconciliation engine.
 

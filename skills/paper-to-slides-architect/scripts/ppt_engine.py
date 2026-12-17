@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Academic Presentation Generation, Template Adaptation & Local Editing Engine (v4.1.0).
+"""Academic Presentation Generation, Template Adaptation & Local Editing Engine (v4.1.1).
 
 Zero-dependency Python 3.9+ stdlib core (native PPTX/DOCX/PDF/MD/CSV inventory + valid OpenXML
 `.pptx` fallback) with automatic `python-pptx` master/layout-preserving deck building & localized
@@ -71,7 +71,7 @@ from core_guardrails import (
 
 import native_deck as native
 import evidence
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 DEFAULT_PPTX_NAME = "academic-presentation.pptx"
 
 

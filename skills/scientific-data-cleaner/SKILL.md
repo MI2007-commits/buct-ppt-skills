@@ -10,7 +10,7 @@ description: >-
   verify_delivery.py, and contract-compliant result.json.
 license: MIT
 metadata:
-  version: "4.1.0"
+  version: "4.1.1"
   compatibility: "Python 3.9+ stdlib only (zero external runtime dependencies)"
 ---
 

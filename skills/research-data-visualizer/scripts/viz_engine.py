@@ -66,7 +66,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 
 _T_CRIT_95 = {
     1: 12.706205, 2: 4.302653, 3: 3.182446, 4: 2.776445, 5: 2.570582,
@@ -1521,7 +1521,7 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
 
 def _emit_verify_data_viz_py(output_dir: pathlib.Path) -> None:
     script = '''#!/usr/bin/env python3
-"""Independent verification CLI for publication-grade research data visualizations (v4.1.0).
+"""Independent verification CLI for publication-grade research data visualizations (v4.1.1).
 
 Usage:
   python3 verify_data_viz.py [--output-dir .] [--input-dir /input] [--report path.json]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Data Cleaning, Deterministic Rule Execution & Zero-Drift Quality Audit Engine (v4.1.0).
+"""Scientific Data Cleaning, Deterministic Rule Execution & Zero-Drift Quality Audit Engine (v4.1.1).
 
 Pure Python 3.9+ stdlib lightweight core engine built for published aggregate scientific table
 transcriptions with storage/encoding faults, data dictionaries, per-metric SI unit/QC rules,
@@ -57,7 +57,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 
 SKIP_META = {"case.json", "sample-case.json", "task.md", "readme.md"}
 TABULAR_EXTS = {".csv", ".tsv"}
@@ -1198,7 +1198,7 @@ if __name__ == "__main__":
 
 def _emit_verify_delivery_py(output_dir: pathlib.Path) -> None:
     script = '''#!/usr/bin/env python3
-"""Lightweight independent delivery verifier for cleaned scientific tables (v4.1.0)."""
+"""Lightweight independent delivery verifier for cleaned scientific tables (v4.1.1)."""
 from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
@@ -1673,7 +1673,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Scientific Data Cleaning & Zero-Drift Quality Audit Engine (v4.1.0)")
+    p = argparse.ArgumentParser(description="Scientific Data Cleaning & Zero-Drift Quality Audit Engine (v4.1.1)")
     sub = p.add_subparsers(dest="cmd", required=True)
     p_init = sub.add_parser("init", help="Profile encoding/storage faults, sentinels, units, duplicates, and dump 32 KB digest & starter rules.")
     p_init.add_argument("--case", required=True)

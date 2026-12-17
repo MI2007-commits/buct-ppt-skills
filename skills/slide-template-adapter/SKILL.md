@@ -3,7 +3,7 @@ name: slide-template-adapter
 description: Native academic PPTX template migration and template-based deck builder supporting 4:3/16:9 and narrow-canvas slot pull-in, automatic top/bottom banner reservation, native charts with embedded workbooks, merged tables, cropped images, grouped shapes, hyperlinks, speaker notes, zero-config slides:[] auto-migration, fresh paper-to-template creation, before/after diff, and PyMuPDF post-render PDF geometry audit.
 license: MIT
 metadata:
-  version: "4.1.0"
+  version: "4.1.1"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive v4.1.0 tests for figure-series-style-unifier:
+"""Comprehensive v4.1.1 tests for figure-series-style-unifier:
 CSS <style> strip/inline (vars, rgba, hsl, scoped selectors), corner-radius & palette lock,
 same-dir asset vs series disambiguation, dict/list assets_map, <symbol>/<use> + object-label fallback,
 required_counts audit, Path B compose_figures, Path C missing-figure auto-detect & seamless backfill,

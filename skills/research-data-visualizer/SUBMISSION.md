@@ -1,10 +1,10 @@
-# 提交说明 — 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.1.0）
+# 提交说明 — 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.1.1）
 
 ## 1. 任务目标
 
 直接基于本地 `/input/` CSV/TSV/JSON 与只读 SQLite 数据表，生成可回溯至真实源行、配色色盲与灰度双通道无障碍、坐标与图例零重叠、且带完整图注与复现脚本的出版级科研图包（`.svg` + `.pdf` + 300-DPI `.png` + `figure_composite.png`）。
 
-## 2. 轻量高分内核与四项精准升级（v4.1.0）
+## 2. 轻量高分内核与四项精准升级（v4.1.1）
 
 延续实测表现优异的轻量内核（`scripts/viz_engine.py` + `scripts/core_guardrails.py`），完整保留 18 列 WCAG 反色相关热图、双因子分组柱形/箱线/小提琴图、CI95 误差带、OLS 拟合与 Kruskal-Wallis/Holm 显著性括号、`figure_data_summary.csv`、四联灰度/CVD 审计、多图拼版与 SQLite 数值型 `group_order` 等价匹配，并精准新增：
 

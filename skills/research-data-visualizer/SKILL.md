@@ -10,7 +10,7 @@ description: >-
   bilingual captions, plot_repro.py, and output_contract verification.
 license: MIT
 metadata:
-  version: "4.1.0"
+  version: "4.1.1"
   compatibility: "Python 3.9+ stdlib core (incl. sqlite3) with Matplotlib (optional Pillow / SciPy)"
 ---
 

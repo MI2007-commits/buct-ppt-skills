@@ -41,7 +41,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.0"
+ENGINE_VERSION = "4.1.1"
 
 SKIP_META = {"case.json", "sample-case.json", "task.md", "readme.md"}
 TEXT_EXTS = {".md", ".txt", ".json", ".jsonl", ".yaml", ".yml"}
@@ -4020,7 +4020,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Analyze tabular data and verify estimates and interpretations (v4.1.0)."
+        description="Analyze tabular data and verify estimates and interpretations (v4.1.1)."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

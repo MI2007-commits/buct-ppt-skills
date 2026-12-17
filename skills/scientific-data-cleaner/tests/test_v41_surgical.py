@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Targeted unit tests covering all 4 surgical v4.1.0 upgrades for scientific-data-cleaner."""
+"""Targeted unit tests covering all 4 surgical v4.1.1 upgrades for scientific-data-cleaner."""
 from __future__ import annotations
 
 import sys
