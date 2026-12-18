@@ -1,4 +1,4 @@
-# 提交说明 — 科研数据清洗与零漂移质控引擎（Scientific Data Cleaner v4.1.1）
+# 提交说明 — 科研数据清洗与零漂移质控引擎（Scientific Data Cleaner v4.2.0）
 
 ## 1. 任务痛点
 

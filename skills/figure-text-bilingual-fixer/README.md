@@ -1,4 +1,6 @@
-# Figure Text & Bilingual Fixer (`figure-text-bilingual-fixer` v4.1.1)
+# Figure Text & Bilingual Fixer (`figure-text-bilingual-fixer` v4.2.0)
+
+**本轮更新**　中文在上或英文在上的选择贯穿提示词、排字、裁切检查与交付核验，保留共享符号和已批准译文。
 
 面向 **G04 科研绘图·文字修正与中英双语排版** 的轻量三脚本引擎（`label_fix_guard.py` + `typeset.py` + `core_guardrails.py`），以 **平台生图/图像编辑模型 + 确定性提示词/修复编译 + 差异热图与 3× 放大逐标签裁切核验 + 零漂移羽化回贴** 为主路径，以确定性 Pillow 精排为纯色单点次选。
 

@@ -3,11 +3,11 @@ name: academic-slide-editor
 description: Targeted in-place academic PPTX editor with rich-text run & dynamic-field preservation, paragraph condensation, native table-cell & embedded chart-workbook synchronization, aspect-fit image replacement, untouched-slide XML hash guard, backup preservation, before/after visual diff & PyMuPDF post-render PDF geometry audit, plus clean from_template slide creation/appending.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 
-# 学术演示稿精准修订引擎（Academic Slide Editor v4.0）
+# 学术演示稿精准修订引擎（Academic Slide Editor v4.2.0）
 
 > 预算护栏：**64 请求 / 900 秒 / 16,384 tokens**。采用 **原稿盘点 (`init`) → 定位对象编写局部补丁 (`deck-spec.json`) → 原位构建、回读验真与视觉几何审计 (`build`)** 三步闭环；完整字段与进阶规则见 [references/domain-rules.md](./references/domain-rules.md)。
 
@@ -80,6 +80,7 @@ cp /app/work/deck-spec.starter.json /app/work/deck-spec.json
 | 修订场景 | 在该页填写的字段与说明 |
 |---|---|
 | **精准改字 (`patches`)** | `{"shape_id": 3, "old": "唯一完整短语", "new": "新值"}`（默认 `replace_text`）；跨格式 run 自动保留粗体/颜色/超链接，保护动态域与手动换行。 |
+| **定位重复短语** | `replace_text` 和 `replace_cell` 可加 `"paragraph_index": 0, "occurrence": 2`，表示第一段的第二次匹配。省略段号时在整个框或单元格内计数。未指定次数且有多处匹配会报错。同一对象上的多条补丁按顺序匹配当前文本，回读逐步核对修改链及最终文本。 |
 | **精简多段正文 (`replace_paragraphs`)** | `{"shape_id": 3, "operation": "replace_paragraphs", "old": "该框完整原文", "new": "段1\n段2"}`；按原层级格式原地删减合并。 |
 | **更新表格单元格 (`replace_cell`)** | `{"shape_id": 4, "operation": "replace_cell", "cell": [2, 1], "old": "83%", "new": "85%"}`；行列从 0 起算，合并格选左上角。 |
 | **原位换图 (`replace_image`)** | `{"shape_id": 5, "operation": "replace_image", "image_rel": "fig2.png"}`；旧图框内等比居中不拉伸（原图含裁切需重取全图时加 `"reset_crop": true`）。 |

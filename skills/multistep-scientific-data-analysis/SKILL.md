@@ -9,11 +9,11 @@ description: >-
   and output_contract delivery verification.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ standard library with sqlite3; optional SciPy, NumPy and Matplotlib"
 ---
 
-# 多步骤科研数据分析 5 阶段编排引擎（v4.0）
+# 多步骤科研数据分析 5 阶段编排引擎（v4.2.0）
 
 先读工单、数据字典和交付契约，明确主表粒度、辅助表联接键、独立子表问题与只读 SQL 对账口径。按 **清洗 → 联表 → 派生与统计 → 出版出图 → 单源回填与统一契约终验** 五阶段顺序编排，确保报告中每一个数字均来自 `metrics-registry.json`，杜绝手抄漂移。
 
@@ -38,6 +38,8 @@ cp "$WORK/report-template.starter.md" "$TPL"
 ```
 
 阅读 `$CASE`（确认 `case_id`、`output_contract.required_files`/`required_fields` 与允许 `status` 枚举）、`$WORK/case-brief.md`、`$WORK/data-inventory.json` 与 `$WORK/data-dictionary.starter.csv`，核实主表、辅助表、联接键与缺失码。
+
+默认从含有至少 3 个有效测量值的非编号列所在表起草，主表已知时在 `init` 追加 `--primary-file data/main.csv`。先看简报中的匹配行数和右键重复数，再按工单核对主表粒度与单位。只有确认语义一致时，才把 `data-inventory.json` 中 `join_candidates[].step` 复制到 `cleaning_steps`。候选项不会自行执行，右键缺失、重复或无匹配时不生成步骤。
 
 ## 二、5 阶段编排规范与最小可执行规格（`$SPEC`）
 

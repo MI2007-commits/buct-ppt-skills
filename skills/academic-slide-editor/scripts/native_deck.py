@@ -312,32 +312,39 @@ def select_layout(doc, item, n):
     return layouts[li], li
 
 
-def edit_runs(shape, old, new):
-    if hasattr(shape, "text_frame") and old and old not in shape.text and keep_units(old) in shape.text:
-        old = keep_units(old)
-        new = keep_units(new)
+def edit_runs(shape, old, new, *, paragraph_index=None, occurrence=None):
     if (
         not hasattr(shape, "text_frame")
+        or not isinstance(old, str)
         or not old
         or old == new
         or not isinstance(new, str)
-        or "\n" in new
+        or any(c in new for c in "\n\r\v")
     ):
         raise ValueError("invalid text patch")
-    hits = []
-    for para in shape.text_frame.paragraphs:
-        if old in para.text:
-            hits.append(para)
-    if len(hits) != 1 or hits[0].text.count(old) != 1:
+    paras = shape.text_frame.paragraphs
+    if paragraph_index is not None:
+        if type(paragraph_index) != int or not 0 <= paragraph_index < len(paras):
+            raise ValueError("paragraph_index must identify a zero-based paragraph")
+        paras = [paras[paragraph_index]]
+    if not any(old in p.text for p in paras) and any(keep_units(old) in p.text for p in paras):
+        old, new = keep_units(old), keep_units(new)
+    hits = [(p, m.start()) for p in paras for m in re.finditer(re.escape(old), p.text)]
+    if occurrence is None and len(hits) != 1:
         raise ValueError("phrase absent or ambiguous")
-    edit_paragraph(hits[0], old, new)
+    if occurrence is not None and (type(occurrence) != int or not 1 <= occurrence <= len(hits)):
+        raise ValueError("occurrence must identify a one-based match")
+    para, start = hits[(occurrence or 1) - 1]
+    edit_paragraph(para, old, new, start=start)
 
 
-def edit_paragraph(para, old, new):
-    if not old or para.text.count(old) != 1:
+def edit_paragraph(para, old, new, *, start=None):
+    if not old or (start is None and para.text.count(old) != 1):
         raise ValueError("Ambiguous or empty paragraph")
     full = para.text
-    begin = full.index(old)
+    begin = full.index(old) if start is None else start
+    if not full.startswith(old, begin):
+        raise ValueError("Text no longer matches the selected span")
     end = begin + len(old)
     runs = para.runs
     offset = 0

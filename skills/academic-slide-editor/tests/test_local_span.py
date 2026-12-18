@@ -60,6 +60,27 @@ class ParagraphPatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             nd.edit_runs(self.obj,'1.2%','8.6%')
 
+    def test_select_repeated_phrase_and_preserve_rich_text(self):
+        p = self.obj.text_frame.add_paragraph()
+        p.add_run().text = 'Yield / '
+        p.add_run().text = 'Yie'
+        p.add_run().text = 'ld'
+        p.runs[-1].font.bold = True
+        before = self.p._p.xml
+        nd.edit_runs(self.obj, 'Yield', 'Output', paragraph_index=1, occurrence=2)
+        self.assertEqual(p.text, 'Yield / Output')
+        self.assertTrue(p.runs[-1].font.bold)
+        self.assertEqual(self.p._p.xml, before)
+        self.assertEqual(self.reload().runs[-1].hyperlink.address, 'https://example.org/note')
+
+    def test_invalid_selectors_do_not_mutate_xml(self):
+        before = self.obj._element.xml
+        for opts in (dict(occurrence=0), dict(occurrence=True), dict(occurrence=2),
+                     dict(paragraph_index=-1), dict(paragraph_index=1)):
+            with self.assertRaises(ValueError):
+                nd.edit_runs(self.obj, 'Yield', 'Output', **opts)
+            self.assertEqual(self.obj._element.xml, before)
+
 
     def test_rendered_number_does_not_rewrite_other_digits(self):
         self.p.runs[0].text="Sample 7 on page "

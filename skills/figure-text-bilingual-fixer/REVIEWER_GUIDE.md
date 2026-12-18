@@ -1,4 +1,4 @@
-# Reviewer Guide — `figure-text-bilingual-fixer` (v4.1.1)
+# Reviewer Guide — `figure-text-bilingual-fixer` (v4.2.0)
 
 ## 快速核查路径
 1. **入口与规则**：阅读 [SKILL.md](SKILL.md) 与 [references/domain-rules.md](references/domain-rules.md)，核对 Track A 主路径五阶段闭环（`init` → 0–1000 网格定位 → `prompt --mode edit` 生图 → `inspect` 热图/3×裁切 + `prompt --mode repair` + `composite` 零漂移回贴 → `build` + `verify`）及 Track B 次选精排。

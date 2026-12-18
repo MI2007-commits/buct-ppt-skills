@@ -10,11 +10,11 @@ description: >-
   bilingual captions, plot_repro.py, and output_contract verification.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ stdlib core (incl. sqlite3) with Matplotlib (optional Pillow / SciPy)"
 ---
 
-# 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.1）
+# 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.2.0）
 
 > **预算与节奏**：单案例上限 **64 请求 / 900 秒 / 16,384 tokens**。坚持 **3 步轻量闭环（`init` 画像 → 精修 `viz-spec.json` → `build` + `verify`）**，保持 `/input` 只读，每条命令 stdout ≤ 40 行。详尽参数见 [references/domain-rules.md](./references/domain-rules.md)。
 
@@ -69,6 +69,7 @@ cp "$WORK/viz-spec.starter.json" "$WORK/viz-spec.json"
 
 ### 五条出版级可视化红线
 1. **真实数据与精确 `N` 对账**：支持 `scatter`（OLS + 95% CI 阴影带 + 智能避让 `r/ρ/R²/p`）、`bar_with_error`（强制 `y=0` 基线，`sd`/`se`/`ci95`/`iqr`/`none`）、`box`/`violin`（`show_points: true` + Kruskal-Wallis/Holm 显著性括号）、`line`（数值/ISO 日期轴、CI95 阴影带、缺失断线、`replicates: "mean"|"median"`、`log_x`/`log_y`）、`histogram` 与 2–18 列 WCAG 反色 `heatmap_corr`。SQLite 数值分组支持 `group_order` 规范等价匹配（如 `"1"` ↔ `"1.0"`）。
+   对每张图的测量列用 `"missing_tokens_by_column":{"signal":[-999]}` 声明缺失码。折线图注分别列有效观测数与汇总后的点数，相关热图按变量对报告有效样本数。
 2. **实测零与空组合严格分离**：双因子分组柱形图保留实测 `0` 并计入有效 `n`，空组合写入 `figure_data_summary.csv`（`detail_kind=empty_cell`）；≤ 36 组合逐槽标注 `NA`，> 36 组合自动省略拥挤槽标并在图注引导查阅 `figure_data_summary.csv`。
 3. **防重叠排版与双通道无障碍**：Okabe-Ito 色盲友好配色 + 差异标记/线型/填充纹；长标题自动换行、多组图例顶置避让、分类轴 8 档自动换行/旋转，`bbox_inches="tight"` 防裁切，输出 300-DPI `.png` + 可编辑 `.svg`（`fonttype='none'`）+ 矢量 `.pdf`（`fonttype=42`）、`figure_composite.png` 及四联灰度/色盲审计 `$WORK/accessibility_audit.png`。
 4. **独立图注与可复现交付**：自动生成含精确有效 `n` 与单位的 `figure-captions.md`、`figure_data_summary.csv`、`viz-summary-stats.csv`、`plot_repro.py` 与 `verify_data_viz.py`。

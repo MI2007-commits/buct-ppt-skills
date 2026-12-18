@@ -63,6 +63,18 @@ def _run_probe(inp: pathlib.Path, work: pathlib.Path, out: pathlib.Path, spec: d
     return p.returncode
 
 
+def _advisory(inp, work, out, spec, marker):
+    """Wording requires a visible review warning with an otherwise valid delivery."""
+    if _run_probe(inp, work, out, spec) != 0:
+        return False
+    validation = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    report = (out / "statistical-report.md").read_text(encoding="utf-8")
+    findings = [w for w in validation["warnings"] if w.startswith(marker)]
+    return (validation["passed"] and validation["status"] == "WARN" and not validation["errors"]
+            and len(findings) == 1 and findings[0] in report
+            and json.loads((out / "run-manifest.json").read_text(encoding="utf-8"))["complete"])
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -89,6 +101,8 @@ def main() -> int:
         # Positive control must PASS
         rc_clean = _run_probe(inp, work, out / "clean", _make_base_spec())
         assert rc_clean == 0, "Clean control unexpectedly failed!"
+        control = json.loads((out / "clean" / "validation.json").read_text(encoding="utf-8"))
+        assert not any(w.startswith(("[causal_caution]", "[overclaim]")) for w in control["warnings"])
 
         probes = []
 
@@ -100,12 +114,13 @@ def main() -> int:
         # P2: Unnegated causal overclaim on observational data
         s2 = _make_base_spec()
         s2["interpretations"][0]["conclusion"] = "Cement dosage directly causes compressive strength gains across all labs."
-        probes.append(("P2_causal_overclaim", _run_probe(inp, work, out / "p2", s2) != 0))
+        probes.append(("P2_causal_overclaim", _advisory(inp, work, out / "p2", s2, "[causal_caution] CL01:")))
 
         # P3: Dataset provenance / Lin-approval overclaim
         s3 = _make_base_spec()
         s3["dataset_provenance_notes"] = "Lin has approved these new cases and old baselines were relabelled as this new dataset."
-        probes.append(("P3_provenance_overclaim", _run_probe(inp, work, out / "p3", s3) != 0))
+        probes.append(("P3_provenance_overclaim", _advisory(inp, work, out / "p3", s3,
+                       "[overclaim] dataset_provenance_overclaim_detected:")))
 
         # P4: Unsafe SQLite write keyword
         s4 = _make_base_spec()

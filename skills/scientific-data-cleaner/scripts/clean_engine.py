@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Data Cleaning, Deterministic Rule Execution & Zero-Drift Quality Audit Engine (v4.1.1).
+"""Scientific Data Cleaning, Deterministic Rule Execution & Zero-Drift Quality Audit Engine (v4.2.0).
 
 Pure Python 3.9+ stdlib lightweight core engine built for published aggregate scientific table
 transcriptions with storage/encoding faults, data dictionaries, per-metric SI unit/QC rules,
@@ -57,7 +57,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 
 SKIP_META = {"case.json", "sample-case.json", "task.md", "readme.md"}
 TABULAR_EXTS = {".csv", ".tsv"}
@@ -77,6 +77,11 @@ ND_LOD_RE = re.compile(
 _ND_EXACT_RE = re.compile(r"^(?:nd|n\.d\.|not\s*detected|未检出)$", re.I)
 NUM_PURE_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$")
 _NUMERAL = r"[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)"
+_COMPONENT = rf"{_NUMERAL}(?:[eE][+-]?\d+)?"
+_COMPOUND_RE = re.compile(
+    rf"(?P<first>{_COMPONENT})\s*(?P<op>±|\+/-|[-–—~至])\s*(?P<second>{_COMPONENT})"
+    r"\s*(?P<unit>[a-zA-Z%μµ°℃Ω][a-zA-Z0-9%μµ°℃Ω/\^\-\._ ·⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]*)?"
+)
 _MEASURE_RE = re.compile(
     rf"^(?P<num>{_NUMERAL})(?:(?:[eE]|\s*[x×*]\s*10\s*\^\s*)(?P<exp>[+-]?\d+))?"
     r"\s*(?P<unit>[a-zA-Z%μµ°℃Ω][a-zA-Z0-9%μµ°℃Ω/\^\-\._ ·⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]*)?$"
@@ -305,6 +310,15 @@ def _classify_cell(raw_val: str, sentinels: set[str] | None = None) -> dict[str,
     if pm:
         exp_ascii = pm.group("sup_exp").translate(_SUP_TRANS)
         literal = f"{pm.group('num')}×10^{exp_ascii}{pm.group('tail')}"
+    compound = _COMPOUND_RE.fullmatch(literal)
+    if compound:
+        first, second = _number(compound["first"]), _number(compound["second"])
+        spread = compound["op"] in ("±", "+/-")
+        if first is None or second is None or second < (0 if spread else first):
+            return _pack("text")
+        # Keep compound observations out of all scalar summaries and sentinel comparisons.
+        return {**_pack("uncertainty" if spread else "interval", unit=(compound["unit"] or "").strip()),
+                "components": (first, second)}
     m = _MEASURE_RE.fullmatch(literal)
     if not m:
         return _pack("text")
@@ -900,7 +914,16 @@ def _execute_table_cleaning(
                             "Non-numeric token inside numeric metric column; flagged rather than silently dropped or imputed.")
                 continue
 
-            # Numeric / true_zero / numeric_with_unit path using exact Decimal + case-sensitive SI units
+            components = info.get("components")
+            if components:
+                # Never collapse ranges to midpoints, or interpret an uncertainty as an endpoint.
+                if role != "numeric_metric" or not target_unit or not (info["unit"] or unit_col):
+                    clean_row[dst_h] = norm_text_val
+                    non_empty_score += 1
+                    if role == "numeric_metric":
+                        _add_qc(kind.upper(), kind, "compound_preserved", "Retained both components without assuming a unit.")
+                    continue
+                dec_val = components[0]
             assert dec_val is not None
             inline_u = info["unit"]
             paired_u = _normalize_text_cell(row.get(unit_col, ""))[0] if (unit_col and unit_col in headers) else ""
@@ -941,8 +964,17 @@ def _execute_table_cleaning(
                     + abs(dec_val.adjusted() + factor.adjusted() - offset.adjusted()) + 4,
                 )
                 conv_dec = dec_val * factor + offset
+                if components:
+                    other = components[1]
+                    ctx.prec = max(ctx.prec, len(other.as_tuple().digits) + len(factor.as_tuple().digits)
+                                   + len(offset.as_tuple().digits) + abs(other.adjusted() + factor.adjusted() - offset.adjusted()) + 4)
+                    # Offsets apply to locations, never to the size of a ± uncertainty.
+                    converted_other = other * factor + (offset if kind == "interval" else 0)
 
-            if (
+            if components:
+                joiner = " ± " if kind == "uncertainty" else " – "
+                fmt = joiner.join(_format_number(v) for v in (conv_dec, converted_other))
+            elif (
                 resolved_u or sig_digits or dec_val == 0
                 or "sci_notation_x10_normalized" in info["faults"]
                 or "," in norm_text_val or "−" in norm_text_val
@@ -971,7 +1003,10 @@ def _execute_table_cleaning(
                 if paired_u != target_unit:
                     paired_unit_updates[ud] = (target_unit, rule_id, unit_col)
 
-            if (pmin_dec is not None and conv_dec < pmin_dec) or (pmax_dec is not None and conv_dec > pmax_dec):
+            if components:
+                _add_qc(kind.upper(), kind, "compound_retained", "Both values retained. Only interval endpoints receive the same offset.")
+            bound_high = converted_other if kind == "interval" else conv_dec
+            if (pmin_dec is not None and conv_dec < pmin_dec) or (pmax_dec is not None and bound_high > pmax_dec):
                 _add_qc(
                     f"OUT_OF_BOUNDS[{cr.get('physical_min')},{cr.get('physical_max')}]",
                     "physical_bound_outlier", "flagged_outlier_retained",
@@ -1074,6 +1109,7 @@ def _execute_table_cleaning(
         st_col = f"{h}_status"
         qc_col = f"{h}_qc_flag"
         valid_num = 0
+        compounds = collections.Counter()
         true_zero = 0
         missing_empty = 0
         sentinel_tagged = 0
@@ -1097,10 +1133,14 @@ def _execute_table_cleaning(
                     valid_num += 1
                     if d_val == 0:
                         true_zero += 1
+                elif qc:
+                    compounds.update(qc.split(" | "))
         post_col_stats.append({
             "column": h,
             "rows_cleaned": len(r_rows),
             "valid_numeric_count": valid_num,
+            "interval_count": compounds["INTERVAL"],
+            "uncertainty_count": compounds["UNCERTAINTY"],
             "true_zero_count": true_zero,
             "empty_or_missing_count": missing_empty,
             "invalid_sentinel_tagged": sentinel_tagged,
@@ -1198,7 +1238,7 @@ if __name__ == "__main__":
 
 def _emit_verify_delivery_py(output_dir: pathlib.Path) -> None:
     script = '''#!/usr/bin/env python3
-"""Lightweight independent delivery verifier for cleaned scientific tables (v4.1.1)."""
+"""Lightweight independent delivery verifier for cleaned scientific tables (v4.2.0)."""
 from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
@@ -1673,7 +1713,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Scientific Data Cleaning & Zero-Drift Quality Audit Engine (v4.1.1)")
+    p = argparse.ArgumentParser(description="Scientific Data Cleaning & Zero-Drift Quality Audit Engine (v4.2.0)")
     sub = p.add_subparsers(dest="cmd", required=True)
     p_init = sub.add_parser("init", help="Profile encoding/storage faults, sentinels, units, duplicates, and dump 32 KB digest & starter rules.")
     p_init.add_argument("--case", required=True)

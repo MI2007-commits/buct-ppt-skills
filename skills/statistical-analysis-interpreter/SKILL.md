@@ -8,11 +8,11 @@ description: >-
   sensitivity, and output_contract verified reporting.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ standard library with sqlite3; optional NumPy and SciPy"
 ---
 
-# 科研统计分析与结果解读引擎（v4.0）
+# 科研统计分析与结果解读引擎（v4.2.0）
 
 先将工单拆解为可验证的统计问题，明确**独立观测单位**、主要结局、对照方向、研究设计（随机实验 vs 观察性/汇总快照）及可解释边界，并将每条科学结论绑定到可复现的 `analysis_id` 与原始数据分母。
 
@@ -41,7 +41,7 @@ cp "$WORK/stats-spec.starter.json" "$SPEC"
 1. **双轨前提诊断（Shapiro-Wilk + Levene）与敏感性复算**：
    - **两组独立比较（`two_group_comparison`）**：先检正态性（Shapiro-Wilk）与方差齐性（Levene）→ 近似正态首选 **Welch $t$**（不预设等方差），偏态/小样本/极端值首选 **Mann-Whitney $U$**（精确 DP 秩检验）；**参数与非参数双轨同报**，并开启 `sensitivity_iqr: true` 对比去 IQR 异常值前后方向与显著性。
    - **多组比较（`multi_group_comparison`）**：等方差正态用 `one_way_anova`，异方差用 `welch_anova`，非正态用 `kruskal_wallis`，并输出两两事后比较与 Holm 校正。
-   - **配对前后测（`paired_t`）**：宽表填 `x_col`/`y_col`（单位须一致），长表填 `pair_id`/`condition_col`/`before_level`/`after_level`，同步报配对 $t$ 与 Wilcoxon 符号秩。
+   - **配对前后测（`paired_t`）**：宽表填 `x_col`/`y_col`（单位须一致），长表填 `pair_id`/`condition_col`/`before_level`/`after_level`，配对 $t$ 为主检验。差值对称时可参考 Wilcoxon 符号秩敏感性分析，剔除零差后 ≤50 对用精确符号置换，更多时采用考虑并列秩的正态近似。只对主检验作多重校正。
    - **相关与回归（`correlation` / `ols_regression` / `categorical_chi2`）**：双报 Pearson $r$（Fisher $z$ 95% CI）与 Spearman $\rho$（自助法 95% CI）；OLS 报系数、SE、HC3 稳健标准误、VIF、Breusch-Pagan 异方差检验与 5 折 CV；2×2 低期望频数自动切 Fisher 精确检验。
 2. **效应量 + 95% 置信区间 + 多重比较校正**：
    - 每项推断分析必报效应量与 95% CI（Welch 均值差 CI、分组自助法 Hedges' $g$ CI、中位数差自助法 CI、$r$/$\rho$ CI、Cramér's $V$、$R^2$），有业务/临床阈值时填 `practical_threshold` 区分统计显著与实际意义。

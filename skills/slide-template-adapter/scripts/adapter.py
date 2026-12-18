@@ -4,6 +4,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from copy import deepcopy
+from functools import partial
 import hashlib, io, re
 from evidence import source
 import native_deck as nd
@@ -114,7 +115,7 @@ def prepare(spec, root):
         spec["slide_count_target"] = n
 
 
-def mapped_rel(src, dest, rid):
+def mapped_rel(src, dest, rid, slide_map=None):
     try:
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
         from pptx.parts.chart import ChartPart
@@ -130,6 +131,10 @@ def mapped_rel(src, dest, rid):
             raise ValueError("Linked media needs an embedded copy")
         return dest.relate_to(rel.target_ref, rel.reltype, True)
     part = rel.target_part
+    if rel.reltype == RT.SLIDE:
+        if not slide_map or part not in slide_map:
+            raise ValueError("Internal link points outside the mapped slide set")
+        return dest.relate_to(slide_map[part], RT.SLIDE)
     if rel.reltype == RT.IMAGE:
         return dest.get_or_add_image_part(io.BytesIO(part.blob))[1]
     if rel.reltype != RT.CHART:
@@ -155,20 +160,26 @@ def mapped_rel(src, dest, rid):
     return new_id
 
 
-def rebind(element, old, new):
+def rebind(element, old, new, slide_map=None):
     memo = {}
     for node in element.iter():
         for attr, val in list(node.attrib.items()):
-            if attr.startswith(REL):
+            if attr.startswith(REL) and val:
                 if val not in memo:
-                    memo[val] = mapped_rel(old.part, new.part, val)
+                    memo[val] = mapped_rel(old.part, new.part, val, slide_map)
                 node.set(attr, memo[val])
 
 
-def transfer_text(old, new, source_shape, target):
+def transfer_text(old, new, source_shape, target, bind=rebind):
     # Keep levels, math runs, links, emphasis and superscripts. Inherit destination fonts.
     copy = deepcopy(source_shape.text_frame._txBody)
-    rebind(copy, old, new)
+    bind(copy, old, new)
+    # Shape-level actions are outside txBody, including on clickable titles.
+    target_props = target._element.xpath("./p:nvSpPr/p:cNvPr")[0]
+    for action in source_shape._element.xpath("./p:nvSpPr/p:cNvPr/a:hlinkClick|./p:nvSpPr/p:cNvPr/a:hlinkHover"):
+        link = deepcopy(action)
+        bind(link, old, new)
+        target_props.insert_element_before(link, "a:extLst")
     for node in copy.xpath(".//a:rPr|.//a:defRPr|.//a:endParaRPr"):
         for el in list(node):
             if el.tag.split("}")[-1] in ("latin", "ea", "cs", "solidFill", "gradFill"):
@@ -225,7 +236,7 @@ def transfer_text(old, new, source_shape, target):
                 p.font.size = Pt(16)
 
 
-def signature(sh):
+def signature(sh, slide_map=None):
     data = nd.describe(sh)
     out = {k: data[k] for k in ("text", "cells", "image_sha256", "crop", "chart") if k in data}
     if sh.has_table:
@@ -235,11 +246,22 @@ def signature(sh):
             for c, cell in enumerate(row.cells)
             if cell.is_merge_origin
         ]
+    links = []
+    for node in sh._element.xpath(".//a:hlinkClick|.//a:hlinkHover|.//a:hlinkMouseOver"):
+        rid = node.get(REL + "id")
+        target = ""
+        if rid:
+            rel = sh.part.rels[rid]
+            if rel.is_external:
+                target = rel.target_ref
+            else:
+                part = rel.target_part
+                target = str((slide_map or {}).get(part, part).partname)
+        links.append(dict(kind=node.tag.split("}")[-1], action=node.get("action", ""), target=target))
+    if links:
+        out["link_actions"] = links
     if sh.has_text_frame:
-        out["links"] = [
-            node.get(REL + "id") for node in sh._element.xpath(".//a:hlinkClick") if node.get(REL + "id")
-        ]
-        out["links"] = [sh.part.rels[r].target_ref for r in out["links"]]
+        out["links"] = [link["target"] for link in links if link["kind"] == "hlinkClick" and link["target"]]
     if sh.has_chart:
         from xml.etree.ElementTree import canonicalize
 
@@ -262,13 +284,13 @@ def signature(sh):
         )
         out["chart_text"] = list(sh.chart.part._element.xpath(".//a:t/text()"))
     if sh.shape_type == 6:
-        out["children"] = [signature(c) for c in sh.shapes]
+        out["children"] = [signature(c, slide_map) for c in sh.shapes]
     return out
 
 
-def cloned_shape(old, new, sh, area):
+def cloned_shape(old, new, sh, area, bind=rebind):
     xml = deepcopy(sh._element)
-    rebind(xml, old, new)
+    bind(xml, old, new)
     for ph in xml.xpath(".//p:ph"):
         ph.getparent().remove(ph)
     start = new.shapes._next_shape_id
@@ -485,6 +507,10 @@ def build(prs, spec, root, add_page):
         ) from exc
     orig = Presentation(str(source(root, spec["starting_deck_rel"])))
     records = []
+    # Allocate every destination before copying relationships, so forward jumps,
+    # cycles and reordered source pages resolve inside the new package.
+    jobs, slide_map = [], {}
+    preserve = spec.get("placement") == "uniform"
     for item in spec["slides"]:
         k = item["source_slide"]
         old = orig.slides[k - 1]
@@ -500,13 +526,17 @@ def build(prs, spec, root, add_page):
             title = nd.shape_by_id(old, item["title_shape_id"])
         title = next((s for s in content if title is not None and s.shape_id == title.shape_id), None)
         body = [s for s in content if s is not title]
-        preserve = spec.get("placement") == "uniform"
         if preserve and not any(k in item for k in ("layout_index","layout_name")):
             layouts = prs.slide_masters[item.get("master_index",0)].slide_layouts
             matched = [j for j,layout in enumerate(layouts) if layout.name==old.slide_layout.name]
             if len(matched)==1:
                 item["layout_index"]=matched[0]
         sl = prs.slides.add_slide(select(prs, item, len(body)))
+        slide_map[old.part] = sl.part
+        jobs.append((item, old, sl, content, body, title))
+    bind = partial(rebind, slide_map=slide_map)
+    for item, old, sl, content, body, title in jobs:
+        k = item["source_slide"]
         if preserve:
             import geometry
             plan = geometry.positions(prs,orig,sl,content)
@@ -517,13 +547,14 @@ def build(prs, spec, root, add_page):
             idx, area = plan[obj.shape_id]
             try:
                 if preserve:
-                    dest = geometry.clone(old,sl,obj,area,rebind)
+                    dest = geometry.clone(old,sl,obj,area,bind)
                 elif is_text(obj):
                     dest = targets[idx] if idx is not None else sl.shapes.add_textbox(*area)
-                    transfer_text(old, sl, obj, dest)
+                    transfer_text(old, sl, obj, dest, bind)
                 else:
-                    dest = cloned_shape(old, sl, obj, area)
-                if signature(obj) != signature(dest):
+                    dest = cloned_shape(old, sl, obj, area, bind)
+                expected = signature(obj, slide_map)
+                if expected != signature(dest):
                     raise ValueError("content mismatch")
                 ledger.append(
                     dict(
@@ -536,7 +567,7 @@ def build(prs, spec, root, add_page):
                         **({"inherited_slot_emu": previous[idx]} if not preserve and idx in previous else {}),
                         actual_emu=nd.bounds(dest),
                         kind=str(obj.shape_type),
-                        content=signature(obj),
+                        content=expected,
                     )
                 )
             except Exception as e:
@@ -548,7 +579,7 @@ def build(prs, spec, root, add_page):
                 dest_notes.remove(p)
             for p in notes._txBody.xpath("./a:p"):
                 clone = deepcopy(p)
-                rebind(clone, old.notes_slide, sl.notes_slide)
+                bind(clone, old.notes_slide, sl.notes_slide)
                 dest_notes.append(clone)
         item["speaker_notes"] = notes.text if notes else ""
         records.append(

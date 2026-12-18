@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Figure Text Correction & Bilingual Label Guard Engine (v4.1.1) for G04.
+"""Scientific Figure Text Correction & Bilingual Label Guard Engine (v4.2.0) for G04.
 
 Built on the proven 97.00 v2.0.0 core + 100.00-grade deterministic prompt/repair/crop loop:
   - Track A (PRIMARY — Host Image-Editing Model + Bounded Repair + Zero-Drift Composite):
@@ -49,7 +49,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 VALID_LANG_MODES = {"zh", "en", "bilingual"}
 LANG_ALIASES = {"zh-en": "bilingual", "en-zh": "bilingual", "zh_en": "bilingual", "en_zh": "bilingual"}
 VALID_EDIT_MODES = {"typeset", "model_composite", "model_full_canvas", "external"}
@@ -497,13 +497,14 @@ def cmd_prompt(args: argparse.Namespace) -> int:
     import typeset as _ts
 
     spec_p = pathlib.Path(args.spec)
-    spec = read_json_strict(spec_p)
+    spec = _ts.ordered_spec(read_json_strict(spec_p))
     work_dir = pathlib.Path(args.work) if args.work else spec_p.parent
     src_p = pathlib.Path(args.source) if args.source else None
     dims = _image_dims(src_p, work_dir)
     img_w, img_h = dims if dims else (None, None)
 
     lang, bi_order = _normalize_lang_mode(spec.get("requested_language_mode") or spec.get("target_language") or "en")
+    bi_order = bi_order or spec.get("bilingual_order", "")
     labels = [x for x in (spec.get("labels") or []) if isinstance(x, dict)]
     subset_ids = {s.strip() for s in str(args.subset or "").split(",") if s.strip()} if args.subset else set()
     obs_map = _load_observations_map(pathlib.Path(args.observations)) if args.observations else {}
@@ -614,6 +615,7 @@ def cmd_prompt(args: argparse.Namespace) -> int:
     meta = {
         "mode": args.mode,
         "target_language": lang,
+        "bilingual_order": bi_order,
         "total_labels": len(labels),
         "selected_ids": [_label_id_of(j, i) for i, j, _ in active],
         "locked_ids": [_label_id_of(j, i) for i, j in locked],
@@ -641,6 +643,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     work_dir = pathlib.Path(args.work)
     work_dir.mkdir(parents=True, exist_ok=True)
     spec = read_json_strict(pathlib.Path(args.spec)) if args.spec and pathlib.Path(args.spec).is_file() else {}
+    spec = _ts.ordered_spec(spec)
     labels = [x for x in (spec.get("labels") or []) if isinstance(x, dict)]
     dims = _image_dims(src, work_dir)
     img_w, img_h = dims if dims else (None, None)
@@ -714,6 +717,7 @@ def cmd_composite(args: argparse.Namespace) -> int:
     work_dir = pathlib.Path(args.work)
     work_dir.mkdir(parents=True, exist_ok=True)
     spec = read_json_strict(pathlib.Path(args.spec)) if args.spec and pathlib.Path(args.spec).is_file() else {}
+    spec = _ts.ordered_spec(spec)
     labels = [x for x in (spec.get("labels") or []) if isinstance(x, dict)]
     dims = _image_dims(src, work_dir)
     img_w, img_h = dims if dims else (None, None)
@@ -985,7 +989,8 @@ def _glossary_exclusions(spec: dict[str, Any]) -> set[tuple[str, str]]:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    spec = read_json_strict(pathlib.Path(args.spec))
+    import typeset as _ts
+    spec = _ts.ordered_spec(read_json_strict(pathlib.Path(args.spec)))
     case_p = pathlib.Path(args.case)
     case_obj = read_json_strict(case_p) if case_p.is_file() else {}
     input_dir = pathlib.Path(args.input)
@@ -1112,8 +1117,6 @@ def cmd_build(args: argparse.Namespace) -> int:
     for l in labels:
         if isinstance(l, dict) and not l.get("verified_in_figure", False):
             errors.append(f"unverified_label_in_figure: `{l.get('label_id')}` (`{l.get('expected_text')}`)")
-
-    import typeset as _ts
 
     ids: set[str] = set()
     for job in labels:
@@ -1474,4 +1477,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ValueError as exc:
+        print(f"Invalid input: {exc}", file=sys.stderr)
+        sys.exit(1)

@@ -1,4 +1,4 @@
-# Reviewer Guide — `scientific-data-cleaner` v4.1.1
+# Reviewer Guide — `scientific-data-cleaner` v4.2.0
 
 ## Architecture Overview
 

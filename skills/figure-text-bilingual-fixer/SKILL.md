@@ -3,11 +3,11 @@ name: figure-text-bilingual-fixer
 description: Correct scientific labels, numbers, chemical/math symbols, units, and Chinese/English/bilingual typography on raster figures (G04). Leads with host AI image-editing via deterministic canvas-locked, language-locked, 0-1000 coordinate-anchored edit & surgical repair prompts, 3x zoomed per-label crop inspection, diff heatmaps, and zero-drift feathered back-compositing (guaranteeing outside_changed_pixels == 0), with surgical Pillow typesetting (non-splittable scientific units, CJK+symbol fallback, median-tone sampling) as secondary fallback, plus spotless /app/output hygiene and contract-safe delivery.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ with Pillow (optional fontTools / tesseract)"
 ---
 
-# 科研绘图｜G04 文字修正与中英双语排版（v4.1）
+# 科研绘图｜G04 文字修正与中英双语排版（v4.2.0）
 
 > 预算护栏：**64 请求 / 900 秒 / 16,384 tokens**。**主路径（Track A）**：以平台生图/图像编辑模型为核心，走 **Stage 0 锁契约 (`init`) → Stage 1 0–1000 网格定位 → Stage 2 编译提示词生图 (`prompt --mode edit`) → Stage 3 热图与 3× 裁切目检 + 定向修复 (`inspect` / `prompt --mode repair` / `composite`) → Stage 4 洁净交付 (`build` + `verify`)**。详尽字段与规则见 [references/domain-rules.md](references/domain-rules.md)。
 
@@ -30,6 +30,8 @@ cp /app/work/labels-spec.starter.json /app/work/labels-spec.json
 打开 `/app/work/grid_overlay.png` 读取每处目标标签的归一化坐标 `bbox_1000: [x1, y1, x2, y2]`（或像素 `box`）与 `safe_expansion_direction`（`up`/`down`/`left`/`right`/`auto_whitespace`），填入 `/app/work/labels-spec.json` 并标记邻近曲线/箭头的 `protected_boxes`。
 
 > **严禁把 `grid_overlay.png` 传给生图/编辑模型！** 该网格图仅供读取坐标，调用生图模型时必须传入原始未加网格图 `/input/<source_image>`。
+
+双语标签可分别填写 `target_zh` 和 `target_en`，再用 `requested_language_mode: "en-zh"` 指定英文在上，或用 `"zh-en"` 指定中文在上。`bilingual` 也接受同名顺序的 `bilingual_order`。提示词、排字、检查表和交付核验共用这一顺序。若手写的 `display_text` 与指定顺序冲突，先核对工单再修正规格。共享缩写仍用 `shared_label_reason`。
 
 ## Stage 2 — 编译锁画布提示词并调用真实生图模型（Track A 主路径）
 ```bash

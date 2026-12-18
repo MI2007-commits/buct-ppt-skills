@@ -75,6 +75,30 @@ class TestCleanerV41Surgical(unittest.TestCase):
             self.assertIn("UNIT_CONFLICT", rows[6]["power_qc_flag"])
             self.assertEqual(rows[6]["power"], "5 mW")
 
+    def test_compound_measurements_preserve_units_and_exclude_scalar_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "obs.csv").write_text(
+                "id,t,u\n01,-2.5–1.5,°C\n02,0 ± 0.25,°C\n03,1.2e-3-1.4e-3 K,K\n"
+                "04,2 ± 1 K,°C\n05,12-3,°C\n06,0,K\n07,2 +/- 0.5,°C\n", encoding="utf-8")
+            audit = []
+            report = ce._execute_table_cleaning(root, root, {
+                "table_rel": "obs.csv", "primary_key_columns": ["id"],
+                "column_rules": [{"column": "t", "role": "numeric_metric", "unit_column": "u",
+                                  "target_unit": "K", "physical_max": 274, "significant_digits": 1,
+                                  "unit_conversions": {"°C": {"factor": 1, "offset": "273.15"}}}],
+            }, audit)
+            with (root / "obs_cleaned.csv").open(encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([r["t"] for r in rows], [
+                "270.65 – 274.65", "273.15 ± 0.25", "0.0012 – 0.0014", "2 ± 1 K", "12-3", "0", "275.15 ± 0.5"])
+            self.assertIn("OUT_OF_BOUNDS", rows[0]["t_qc_flag"])
+            self.assertIn("UNIT_CONFLICT", rows[3]["t_qc_flag"])
+            self.assertEqual([r["u"] for r in rows], ["K", "K", "K", "°C", "°C", "K", "K"])
+            m = report["post_clean_column_stats"][1]
+            self.assertEqual((m["valid_numeric_count"], m["true_zero_count"], m["interval_count"], m["uncertainty_count"]), (1, 1, 2, 2))
+            self.assertTrue(any(row["action"] == "compound_retained" for row in audit))
+
     def test_affine_temperature_and_m_vs_M_case_sensitivity(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)

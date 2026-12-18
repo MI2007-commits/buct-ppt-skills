@@ -269,9 +269,54 @@ def add_kpi_strip(doc, slide, cards, accent_rgb=(0x1E, 0x3A, 0x5F)):
     return round((card_y + card_h) / float(H) + 0.022, 4)
 
 
+def table_content(root, cfg):
+    """Resolve one table window for both creation and independent PPTX readback."""
+    import csv
+    meta = {}
+    if isinstance(cfg, list) and len(cfg) >= 2 and all(isinstance(r, list) for r in cfg):
+        headers = [strip_md_bold(str(h)) for h in cfg[0]]
+        rows = [[strip_md_bold(str(c)) for c in row] for row in cfg[1:]]
+    elif not isinstance(cfg, dict):
+        raise ValueError("table requires headers and rows")
+    elif cfg.get("source_rel"):
+        f = source(root, cfg["source_rel"])
+        start, limit = cfg.get("row_start", 1), cfg.get("max_rows", 8)
+        if any(type(v) != int or v < 1 for v in (start, limit)):
+            raise ValueError("row_start and max_rows must be positive integers")
+        with f.open(encoding="utf-8-sig", newline="") as fh:
+            reader = csv.DictReader(fh, delimiter="\t" if f.suffix.lower() == ".tsv" else ",")
+            fields = reader.fieldnames or []
+            if not fields or any(not c.strip() for c in fields) or len(set(fields)) != len(fields):
+                raise ValueError("Missing or duplicate CSV/TSV header")
+            cols = cfg.get("columns", fields)
+            if (not isinstance(cols, list) or not cols or any(c not in fields for c in cols)
+                    or len(set(cols)) != len(cols)):
+                raise ValueError("Unknown or repeated table columns")
+            headers = [strip_md_bold(str(c)) for c in cols]
+            rows, total = [], 0
+            for total, record in enumerate(reader, 1):
+                if start <= total < start + limit:
+                    if None in record or None in record.values():
+                        raise ValueError(f"table row width mismatch at data row {total}")
+                    rows.append([strip_md_bold(record[c].strip()) for c in cols])
+            if not rows:
+                raise ValueError(f"row_start {start} outside {total} table records")
+            end = start + len(rows) - 1
+            meta.update(source_rel=cfg["source_rel"], columns=cols, row_start=start, row_end=end,
+                        source_rows=total, remaining_rows=total-end, default_limit="max_rows" not in cfg)
+    else:
+        headers = [strip_md_bold(str(h)) for h in (cfg.get("headers") or cfg.get("columns") or [])]
+        rows = [[strip_md_bold(str(c)) for c in row] for row in (cfg.get("rows") or cfg.get("data") or [])]
+    if not headers or not rows:
+        raise ValueError("table requires non-empty headers and rows")
+    if any(len(row) != len(headers) for row in rows):
+        raise ValueError("table row width mismatch")
+    return headers, rows, meta
+
+
 def add_table(slide, area, root, cfg, accent_rgb=(0x1E, 0x3A, 0x5F)):
     """Render a native editable academic comparison table (from CSV/TSV or inline headers+rows)."""
-    import contextlib, csv
+    import contextlib
     try:
         with contextlib.redirect_stdout(sys.stderr):
             from pptx.dml.color import RGBColor
@@ -279,28 +324,11 @@ def add_table(slide, area, root, cfg, accent_rgb=(0x1E, 0x3A, 0x5F)):
             from pptx.util import Pt
     except ImportError as exc:
         raise RuntimeError("Install the required package for this operation: " + str(exc.name)) from exc
-    if isinstance(cfg, list) and len(cfg) >= 2 and all(isinstance(r, list) for r in cfg):
-        headers = [strip_md_bold(str(h)) for h in cfg[0]]
-        rows = [[strip_md_bold(str(c)) for c in row] for row in cfg[1:]]
-        cfg = {"title": "comparison"}
-    elif cfg.get("source_rel"):
-        f = source(root, cfg["source_rel"])
-        with f.open(encoding="utf-8-sig", newline="") as fh:
-            reader = csv.DictReader(fh, delimiter="\t" if f.suffix.lower() == ".tsv" else ",")
-            cols = cfg.get("columns") or list(reader.fieldnames or [])
-            max_rows = int(cfg.get("max_rows", 8))
-            raw_rows = list(reader)[:max_rows]
-            headers = [strip_md_bold(str(c)) for c in cols]
-            rows = [[strip_md_bold(str(r.get(c, "")).strip()) for c in cols] for r in raw_rows]
-    else:
-        headers = [strip_md_bold(str(h)) for h in (cfg.get("headers") or cfg.get("columns") or [])]
-        rows = [[strip_md_bold(str(c)) for c in row] for row in (cfg.get("rows") or cfg.get("data") or [])]
-    if not headers or not rows:
-        raise ValueError("table requires non-empty headers and rows")
+    headers, rows, _ = table_content(root, cfg)
+    if isinstance(cfg, list):
+        cfg = {}
     nrows = len(rows) + 1
     ncols = len(headers)
-    if any(len(r) != ncols for r in rows):
-        raise ValueError("table row width mismatch")
     x, y, w, h = area
     row_h = min(h, int(max(1, nrows) * 410000))
     gf = slide.shapes.add_table(nrows, ncols, x, y, w, row_h)
@@ -887,6 +915,32 @@ def inspect_page(slide,entry,page,issues,n,root):
         crop={k:float(getattr(sh,"crop_"+k)) for k in ("left","right","top","bottom")}) for sh in active if sh.shape_type==13]
     page["charts"]=charts
     page["table_count"]=sum(1 for sh in active if sh.has_table)
+    if entry.get("table"):
+        proof = page["table_readback"] = {"verified": False}
+        try:
+            headers, rows, meta = table_content(root, entry["table"])
+            proof.update(meta)
+            expected = [headers, *rows]
+            tables = [sh.table for sh in active if sh.has_table]
+            if len(tables) != 1:
+                raise ValueError(f"expected one editable table, found {len(tables)}")
+            table = tables[0]
+            if (len(table.rows), len(table.columns)) != (len(expected), len(headers)):
+                raise ValueError("table dimensions changed")
+            proof["checked_cells"] = len(expected) * len(headers)
+            differences = []
+            for ri, row in enumerate(expected):
+                for ci, value in enumerate(row):
+                    actual = table.cell(ri, ci).text
+                    if actual != keep_units(value).replace("\n", "\v"):
+                        differences.append([ri, ci])
+            proof["mismatched_cells"] = differences
+            if differences:
+                raise ValueError(f"table cell mismatch at {differences[:5]}")
+            proof["verified"] = True
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            proof["error"] = str(exc)
+            issues.append(f"p{n}: {exc}")
     page["shape_ids"]=[sh.shape_id for sh in active]
     page["visible_text"]=[sh.text for sh in active if sh.has_text_frame and sh.text.strip()]
     page["notes"]=slide.notes_slide.notes_text_frame.text if slide.has_notes_slide and slide.notes_slide.notes_text_frame else ""

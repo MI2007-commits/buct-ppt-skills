@@ -10,11 +10,11 @@ description: >-
   verify_delivery.py, and contract-compliant result.json.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ stdlib only (zero external runtime dependencies)"
 ---
 
-# 科研数据清洗与零漂移质控引擎（Scientific Data Cleaner v4.1）
+# 科研数据清洗与零漂移质控引擎（Scientific Data Cleaner v4.2.0）
 
 > **预算与节奏**：单案例遵循 **4 步轻量闭环（`init` → 精修规格 → `build` → `verify`）**，保持 `/input` 只读，stdout 每条命令 ≤ 40 行。完整规范见 [references/domain-rules.md](./references/domain-rules.md)。
 
@@ -70,6 +70,7 @@ cp "$WORK/clean-spec.starter.json" "$WORK/clean-spec.json"
 
 ### 六条清洗保真红线
 1. **独立 `unit_column` 精确十进制 SI 换算**：严格区分 SI 大小写（`mW` ≠ `MW`、`m` ≠ `M`），全程 `Decimal` 零浮点漂移，支持仿射换算（`{"factor": 1, "offset": 273.15}`）并在换算后同步更新单位列；行内单位与单位列冲突标 `UNIT_CONFLICT` 保留原值。
+   数值列中的区间（1.2–1.4）和不确定度（2 ± 0.1）保留两项并单独计数。有明确单位与目标单位时，区间两端都换算，± 后的量只乘比例系数。两类数据均不计入单值统计。
 2. **排版科学计数法与单位幂次安全**：准确解析 `1.20×10⁻³ mW` / `1.2x10^-3 mW`，绝不把 `m²`/`cm⁻²` 误算为数值幂次；不完整表达式保留原文不猜数。
 3. **五态严格分离、零静默填补**：真值 `0` 保留为数值 `0`；空白记 `missing_entry`；哨兵码记 `invalid_sentinel`；`ND` 记 `not_detected`；`<LOD`/`BDL` 记 `below_LOD`（空数值格 + `*_status` 列，绝不均值/0 填补）。
 4. **前导零主键与日期保真**：主键/编号设 `identifier_or_text` 保留 `000`/`007`；不完整复合主键保留不误并；无歧义日期转 `YYYY-MM-DD`，歧义斜杠日期（如 `03/04/2025`）保留原值并标 `AMBIGUOUS_DATE`。

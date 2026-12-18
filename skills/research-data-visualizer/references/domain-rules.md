@@ -1,4 +1,4 @@
-# 科研数据可视化领域规范与高级选项（v4.1.1）
+# 科研数据可视化领域规范与高级选项（v4.2.0）
 
 ## 1. 图表类型与统计编码细则
 - **`bar_with_error`**：支持单因子与双因子分组柱形图；`error_bar_definition` 取 `sd` / `se` / `ci95`（精确双侧 t 临界值，无 SciPy 时使用标准库精确表与 Cornish-Fisher 近似）/ `iqr` / `none`；强制 `y=0` 基准线（`truncated_baseline: false`），任一组 `n=1` 禁止估计误差区间；设 `show_points: true` 叠加观测点。双因子柱形图严格区分实测 `0` 与空组合：空组合写入 `figure_data_summary.csv`（`detail_kind=empty_cell`，标明 `unobserved` 或 `no_valid_value`），≤ 36 组合逐槽标 `NA`，> 36 组合省略槽标并在图注引导查阅 `figure_data_summary.csv`。

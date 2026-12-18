@@ -1,4 +1,4 @@
-# 提交说明 — 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.1.1）
+# 提交说明 — 科研数据可视化与出版级图注引擎（Research Data Visualizer v4.2.0）
 
 ## 1. 任务目标
 

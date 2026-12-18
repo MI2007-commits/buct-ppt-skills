@@ -159,6 +159,30 @@ class NativeWorkflow(unittest.TestCase):
         s["slides"][0]["patches"][0]["old"] = "1.2%"
         self.assertIn("part of a number", self.build(s, False))
 
+    def test_repeated_text_and_cell_patches_verify_as_ordered_chains(self):
+        path = self.inp / "starting.pptx"
+        doc = Presentation(str(path))
+        shape = doc.slides[2].shapes[1]
+        table = doc.slides[1].shapes[1]
+        shape.text = table.table.cell(1, 0).text = "Test\nTest / Test"
+        doc.save(str(path))
+        self.init()
+        self.spec["slides"] = []
+        for n, obj, args in [(2, table, {"cell": [1, 0]}), (3, shape, {})]:
+            self.spec["slides"].append(dict(slide_number=n, edit_reason="Disambiguate labels",
+                patches=[dict(shape_id=obj.shape_id, old="Test", new="Final",
+                              paragraph_index=1, occurrence=2, **args),
+                         dict(shape_id=obj.shape_id, old="Test", new="Initial",
+                              paragraph_index=0, **args)]))
+        saved = self.build()
+        self.assertEqual(saved.slides[1].shapes[1].table.cell(1, 0).text, "Initial\nTest / Final")
+        self.assertEqual(saved.slides[2].shapes[1].text, "Initial\nTest / Final")
+        for rec in read(self.out / "slide-diff-ledger.json"):
+            self.assertTrue(rec["reopened_verified"])
+            self.assertEqual(rec["patches"][0]["occurrence"], 2)
+            self.assertEqual(rec["patches"][0]["after"], rec["patches"][1]["before"])
+            self.assertEqual(rec["patches"][1]["verification"], "ordered_patch_chain")
+
     def test_unit_and_chart_preconditions(self):
         bad = copy.deepcopy(self.spec)
         bad["slides"][0]["patches"][0]["new"] = "93.6 mg"

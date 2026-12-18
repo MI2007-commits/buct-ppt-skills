@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scientific Figure Series Asset & Style Unification Engine (v4.1.1) for G01.
+"""Scientific Figure Series Asset & Style Unification Engine (v4.2.0) for G01.
 
 Lightweight 2-script championship architecture built on the proven v2.1.0 core:
   - Path A (Restyle SVG): strips/inlines legacy CSS <style> (scoped selectors, :root var(),
@@ -55,7 +55,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 ET.register_namespace("", SVG_NS)
@@ -609,7 +609,7 @@ def _svg_element_bbox(el: ET.Element, include_text: bool = False) -> list[float]
 
 
 def _slug_key(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", str(text or "").strip().lower()).strip("_")
+    return re.sub(r"[^a-z0-9\u3400-\u9fff]+", "_", str(text or "").strip().lower()).strip("_")
 
 
 def _resolve_input_asset_path(raw_path: str, input_dir: pathlib.Path, map_dir: pathlib.Path | None = None) -> str | None:
@@ -621,8 +621,6 @@ def _resolve_input_asset_path(raw_path: str, input_dir: pathlib.Path, map_dir: p
     if map_dir:
         cands.append(map_dir / clean)
     cands.append(input_dir / clean)
-    for sub in ("assets", "icons", "symbols", "series"):
-        cands.append(input_dir / sub / pathlib.PurePosixPath(clean).name)
     for c in cands:
         try:
             r = c.resolve()
@@ -630,10 +628,13 @@ def _resolve_input_asset_path(raw_path: str, input_dir: pathlib.Path, map_dir: p
                 return _safe_rel(r, input_dir)
         except Exception:
             continue
-    # Fallback: search by basename inside input_dir
+    # Never reinterpret a rejected traversal or absolute path as a different local file.
+    if ".." in pathlib.PurePosixPath(clean).parts or clean.startswith("/") or ":" in clean:
+        return None
     base = pathlib.PurePosixPath(clean).name.lower()
-    hits = [p for p in sorted(input_dir.rglob("*")) if p.is_file() and p.name.lower() == base]
-    if hits:
+    hits = [p for p in input_dir.rglob("*") if p.name.lower() == base
+            and p.is_file() and p.resolve().is_relative_to(input_dir.resolve())]
+    if len(hits) == 1:
         return _safe_rel(hits[0], input_dir)
     return None
 
@@ -651,23 +652,32 @@ def _parse_assets_manifest(
     asset_files: set[str] = set()
     asset_basenames: set[str] = set()
 
+    def _source(entry: Any) -> str:
+        if isinstance(entry, str):
+            return entry.strip()
+        if isinstance(entry, dict):
+            for field in ("file", "path", "source_path", "svg", "asset", "source", "src", "filename", "asset_path"):
+                if field in entry and (path := _source(entry[field])):
+                    return path
+        return ""
+
     def _register(aid: str, entry: Any) -> None:
         key = str(aid).strip()
         if not key:
             return
-        file_raw = ""
+        file_raw = _source(entry)
         labels: list[str] = [key, key.replace("_", " ")]
         req_c: Any = None
-        if isinstance(entry, str):
-            file_raw = entry
-        elif isinstance(entry, dict):
-            file_raw = str(entry.get("file") or entry.get("path") or entry.get("source_path") or entry.get("svg") or entry.get("asset") or "")
+        if isinstance(entry, dict):
             for lk in ("label", "display_label", "name", "title"):
                 if isinstance(entry.get(lk), str) and entry[lk].strip():
                     labels.append(entry[lk].strip())
-            for al_k in ("aliases", "match_labels", "synonyms"):
-                if isinstance(entry.get(al_k), list):
-                    labels.extend(str(x).strip() for x in entry[al_k] if str(x).strip())
+            for al_k in ("aliases", "match_labels", "synonyms", "labels"):
+                values = entry.get(al_k)
+                if isinstance(values, str):
+                    values = [values]
+                if isinstance(values, list):
+                    labels.extend(x.strip() for x in values if isinstance(x, str) and x.strip())
             if entry.get("required_counts") is not None:
                 req_c = entry["required_counts"]
             elif entry.get("required_count") is not None:
@@ -689,42 +699,46 @@ def _parse_assets_manifest(
         if req_c is not None:
             required_counts[key] = req_c
 
-    if isinstance(assets_raw, list):
-        for idx, item in enumerate(assets_raw, 1):
-            if isinstance(item, dict):
-                aid = str(item.get("id") or item.get("asset_id") or item.get("name") or item.get("object") or f"asset_{idx}")
-                _register(aid, item)
-    elif isinstance(assets_raw, dict):
-        if isinstance(assets_raw.get("assets"), dict):
-            for k, v in assets_raw["assets"].items():
-                _register(k, v)
-        elif isinstance(assets_raw.get("assets"), list):
-            for idx, item in enumerate(assets_raw["assets"], 1):
-                if isinstance(item, dict):
-                    aid = str(item.get("id") or item.get("asset_id") or item.get("name") or f"asset_{idx}")
-                    _register(aid, item)
-        if isinstance(assets_raw.get("stage_to_asset"), dict):
-            for sk, sv in assets_raw["stage_to_asset"].items():
-                if isinstance(sv, str):
-                    stage_to_asset[str(sk)] = sv
-                elif isinstance(sv, dict) and sv.get("asset_id"):
-                    stage_to_asset[str(sk)] = str(sv["asset_id"])
-                    if sv.get("display_label") and str(sv["asset_id"]) in assets:
-                        assets[str(sv["asset_id"])]["labels"].append(str(sv["display_label"]))
-        if isinstance(assets_raw.get("required_counts"), dict):
-            for rk, rv in assets_raw["required_counts"].items():
-                required_counts[str(rk)] = rv
-        # Flat dict entries (excluding metadata keys)
-        meta_keys = {"assets", "stage_to_asset", "required_counts", "case_id", "engine_version", "schema", "version", "notes", "panels", "output_sha256", "contact_sheet", "asset_bindings"}
-        if isinstance(assets_raw.get("assets_map"), dict) and not assets:
-            for k, v in assets_raw["assets_map"].items():
-                _register(k, v)
-        for k, v in assets_raw.items():
-            if k in meta_keys or k == "assets_map":
-                continue
-            if isinstance(v, str) or (isinstance(v, dict) and any(f in v for f in ("file", "path", "source_path", "svg", "asset", "required_counts"))):
-                _register(k, v)
+    def _visit(raw: Any, collection: bool = False) -> None:
+        if isinstance(raw, list):
+            for idx, item in enumerate(raw, 1):
+                if isinstance(item, str) and item.strip():
+                    _register(pathlib.PurePosixPath(item.replace("\\", "/")).stem, item)
+                elif isinstance(item, dict):
+                    aid = item.get("id") or item.get("asset_id") or item.get("name") or item.get("object")
+                    if aid or _source(item):
+                        _register(str(aid or f"asset_{idx}"), item)
+                    else:
+                        _visit(item)
+            return
+        if not isinstance(raw, dict):
+            return
+        # Exported mappings contain both original and normalized data. Prefer the
+        # normalized paths and preserve stage/count metadata on each wrapper.
+        nested = raw.get("assets") or raw.get("assets_map")
+        if isinstance(nested, (list, dict)):
+            _visit(nested, collection=True)
+        meta = {"assets", "assets_map", "stage_to_asset", "required_counts", "case_id", "engine_version",
+                "schema", "version", "notes", "panels", "output_sha256", "contact_sheet", "asset_bindings",
+                "asset_count_audit", "locked", "inherited_from", "description", "title", "name"}
+        for key, item in raw.items():
+            named_icon = collection and key in {"name", "title", "description"} and isinstance(item, dict)
+            if (key not in meta or named_icon) and (_source(item) or (isinstance(item, dict) and "required_counts" in item)):
+                _register(key, item)
+        stages = raw.get("stage_to_asset")
+        if isinstance(stages, list):
+            stages = {item.get("stage_id") or item.get("stage"): item for item in stages if isinstance(item, dict)}
+        if isinstance(stages, dict):
+            for stage, entry in stages.items():
+                aid = entry.get("asset_id") or entry.get("asset") if isinstance(entry, dict) else entry
+                if stage and isinstance(aid, str) and aid.strip():
+                    stage_to_asset[str(stage)] = aid.strip()
+                    if isinstance(entry, dict) and entry.get("display_label") and aid.strip() in assets:
+                        assets[aid.strip()]["labels"].append(str(entry["display_label"]))
+        if isinstance(raw.get("required_counts"), dict):
+            required_counts.update(raw["required_counts"])
 
+    _visit(assets_raw)
     # Link stage_to_asset aliases onto asset labels for label fallback
     for sk, aid in stage_to_asset.items():
         if aid in assets and sk not in assets[aid]["labels"]:
@@ -1083,11 +1097,13 @@ def cmd_inherit_config(args: argparse.Namespace) -> int:
             print(f"INHERIT FAIL: missing asset mapping: {src_map_p}", file=sys.stderr)
             return 1
         raw_map = read_json_strict(src_map_p)
+        if isinstance(raw_map, list):
+            raw_map = {"assets": raw_map}
         inherited_mapping = {
             "schema": "series-asset-mapping/v4.1",
             "locked": True,
             "inherited_from": str(src_map_p.name),
-            "assets_map": raw_map.get("assets_map", raw_map.get("assets", raw_map)),
+            "assets_map": raw_map.get("assets") or raw_map.get("assets_map", raw_map),
             "stage_to_asset": raw_map.get("stage_to_asset", {}),
             "required_counts": raw_map.get("required_counts", {}),
         }
@@ -1103,7 +1119,7 @@ def cmd_inherit_config(args: argparse.Namespace) -> int:
         if raw_style.get("term_replacements"):
             spec.setdefault("term_replacements", {}).update(raw_style["term_replacements"])
         if inherited_mapping:
-            spec["assets_map"] = inherited_mapping["assets_map"]
+            spec["assets_map"] = inherited_mapping
             if inherited_mapping.get("required_counts"):
                 spec["required_counts"] = inherited_mapping["required_counts"]
         spec["inherited_style_from"] = str(src_style_p.name)
@@ -1172,12 +1188,11 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     # Smart asset vs series disambiguation (handles assets and series in the SAME directory!)
     asset_rels = set(manifest["asset_files"])
-    asset_bases = set(manifest["asset_basenames"])
     contract_stems = set(contract_paths["svg_by_stem"]) | set(contract_paths["png_by_stem"])
 
     def _is_asset_svg(rel: str) -> bool:
         pp = pathlib.PurePosixPath(rel)
-        if rel in asset_rels or pp.name.lower() in asset_bases:
+        if rel in asset_rels:
             return True
         if any(part.lower() in ASSET_DIR_TOKENS for part in pp.parts[:-1]):
             return True
@@ -1230,6 +1245,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "off_palette_by_svg": off_palette_by_svg,
         "assets_map_detected": assets_map_raw if isinstance(assets_map_raw, (dict, list)) else {},
         "assets_manifest": manifest,
+        "assets_map_path": _safe_rel(assets_map_path, input_dir) if assets_map_path else "",
         "contract_figure_paths": contract_paths,
         "missing_required_figures": missing_required,
         "terms_count": len(terms_rows),
@@ -1296,6 +1312,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "color_remapping": {},
         "term_replacements": term_map,
         "assets_map": assets_map_raw if isinstance(assets_map_raw, (dict, list)) else {},
+        "assets_map_path": _safe_rel(assets_map_path, input_dir) if assets_map_path else "",
         "auto_bind_assets": bool(manifest["assets"]),
         "asset_bindings": {},
         "protected_by_file": {},
@@ -1801,6 +1818,7 @@ def auto_bind_assets(
 
     # Build lookup: slug -> asset_id (covering id, labels, aliases, stage_to_asset, and term_map variants!)
     slug_to_aid: dict[str, str] = {}
+    ambiguous: set[str] = set()
     rev_terms: dict[str, list[str]] = {}
     for k, v in (term_map or {}).items():
         rev_terms.setdefault(_slug_key(v), []).append(_slug_key(k))
@@ -1816,13 +1834,18 @@ def auto_bind_assets(
         for k in keys:
             expanded.extend(rev_terms.get(k, []))
         for k in expanded:
-            if k:
-                slug_to_aid.setdefault(k, aid)
+            if k and slug_to_aid.setdefault(k, aid) != aid:
+                ambiguous.add(k)
+
+    # Shared aliases cannot select a unique icon. Explicit stage mappings take precedence.
+    for k in ambiguous:
+        slug_to_aid.pop(k, None)
 
     for sk, aid in (manifest.get("stage_to_asset") or {}).items():
         if aid in assets and assets[aid].get("resolved"):
             if allowed_assets is None or aid in allowed_assets:
-                slug_to_aid.setdefault(_slug_key(sk), aid)
+                if _slug_key(sk) and str(assets[aid].get("file", "")).lower().endswith(".svg"):
+                    slug_to_aid[_slug_key(sk)] = aid
 
     if not slug_to_aid:
         return raw, []
@@ -1938,7 +1961,7 @@ def auto_bind_assets(
                 _inject_into_group(el, slug_to_aid[tk_base], "label_ancestor")
                 break
 
-    return ET.tostring(doc, encoding="unicode"), facts
+    return (ET.tostring(doc, encoding="unicode") if facts else raw), facts
 
 
 def compose_figure(
@@ -2381,12 +2404,14 @@ def _audit_required_counts(
     for rel in all_delivered_svgs:
         stem = pathlib.PurePosixPath(rel).stem.lower()
         fc: dict[str, int] = {}
+        actual_symbols = {fact["symbol_id"]: fact["asset_id"] for fact in panel_asset_facts.get(rel, [])
+                          if fact.get("symbol_id") and fact.get("asset_id")}
         try:
             root = ET.fromstring((output_dir / rel).read_text(encoding="utf-8-sig"))
             for el in root.iter():
                 if el.tag.split("}")[-1] == "use":
                     href = (el.get("href") or el.get(f"{{{XLINK_NS}}}href") or "").lstrip("#")
-                    aid = sym_to_aid.get(href)
+                    aid = actual_symbols.get(href) or sym_to_aid.get(href)
                     if not aid and href.startswith("sym_"):
                         aid = href[4:]
                     if aid:
@@ -2405,10 +2430,9 @@ def _audit_required_counts(
         if isinstance(req_spec, dict):
             for fig_k, exp_n in req_spec.items():
                 fstem = pathlib.PurePosixPath(str(fig_k)).stem.lower()
-                if fstem in counts_by_fig:
-                    act = counts_by_fig[fstem].get(aid, 0)
-                    if act != int(exp_n):
-                        mismatches.append({"figure": fstem, "asset_id": aid, "expected": int(exp_n), "actual": act})
+                act = counts_by_fig.get(fstem, {}).get(aid, 0)
+                if act != int(exp_n):
+                    mismatches.append({"figure": fstem, "asset_id": aid, "expected": int(exp_n), "actual": act})
         elif isinstance(req_spec, int):
             total_act = sum(fc.get(aid, 0) for fc in counts_by_fig.values())
             if total_act != req_spec:
@@ -2499,6 +2523,7 @@ def cmd_build(args: argparse.Namespace) -> int:
                 spec.setdefault("color_remapping", {}).update(raw_inh["color_remapping"])
             if raw_inh.get("term_replacements"):
                 spec.setdefault("term_replacements", {}).update(raw_inh["term_replacements"])
+    map_path = None
     if spec.get("inherit_asset_mapping"):
         am_p = pathlib.Path(str(spec["inherit_asset_mapping"]))
         if not am_p.is_absolute():
@@ -2506,8 +2531,10 @@ def cmd_build(args: argparse.Namespace) -> int:
         if am_p.is_file():
             raw_am = read_json_strict(am_p)
             if not spec.get("assets_map"):
-                spec["assets_map"] = raw_am.get("assets_map", raw_am.get("assets", raw_am))
-            if raw_am.get("required_counts") and not spec.get("required_counts"):
+                spec["assets_map"] = raw_am
+                if am_p.resolve().is_relative_to(input_dir.resolve()):
+                    map_path = am_p
+            if isinstance(raw_am, dict) and raw_am.get("required_counts") and not spec.get("required_counts"):
                 spec["required_counts"] = raw_am["required_counts"]
 
     st = spec.get("style_tokens") if isinstance(spec.get("style_tokens"), dict) else {}
@@ -2523,10 +2550,19 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     # Parse assets manifest (from spec.assets_map or auto-detected material-index)
     assets_raw = spec.get("assets_map")
-    if not assets_raw and (work_dir / "material-index.json").is_file():
+    if map_path is None and spec.get("assets_map_path"):
+        candidate = (input_dir / spec["assets_map_path"]).resolve()
+        if candidate.is_relative_to(input_dir.resolve()) and candidate.is_file():
+            map_path = candidate
+    if map_path is None and (work_dir / "material-index.json").is_file():
         m_idx = read_json_strict(work_dir / "material-index.json")
-        assets_raw = m_idx.get("assets_map_detected")
-    manifest = _parse_assets_manifest(assets_raw, input_dir)
+        assets_raw = assets_raw or m_idx.get("assets_map_detected")
+        if m_idx.get("assets_map_path") and assets_raw == m_idx.get("assets_map_detected"):
+            map_path = input_dir / m_idx["assets_map_path"]
+    manifest = _parse_assets_manifest(assets_raw, input_dir, map_path)
+    for aid, info in manifest["assets"].items():
+        if info["file"] and not info["resolved"]:
+            warnings.append(f"asset_path_unresolved: {aid} needs an unambiguous file under the input directory")
     req_counts = dict(manifest.get("required_counts") or {})
     if isinstance(spec.get("required_counts"), dict):
         req_counts.update(spec["required_counts"])

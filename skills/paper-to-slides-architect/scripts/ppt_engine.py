@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Academic Presentation Generation, Template Adaptation & Local Editing Engine (v4.1.1).
+"""Academic Presentation Generation, Template Adaptation & Local Editing Engine (v4.2.0).
 
 Zero-dependency Python 3.9+ stdlib core (native PPTX/DOCX/PDF/MD/CSV inventory + valid OpenXML
 `.pptx` fallback) with automatic `python-pptx` master/layout-preserving deck building & localized
@@ -71,7 +71,7 @@ from core_guardrails import (
 
 import native_deck as native
 import evidence
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 DEFAULT_PPTX_NAME = "academic-presentation.pptx"
 
 
@@ -1201,6 +1201,26 @@ if __name__ == "__main__":
 
 # ---------- Subcommand: build ----------
 
+def _table_window_warnings(pages):
+    """Warn only about gaps that a verified continuation did not already cover."""
+    by_source = {}
+    for page in pages:
+        proof = page.get("table_readback", {})
+        if proof.get("verified") and proof.get("source_rel"):
+            key = (proof["source_rel"], tuple(proof["columns"]))
+            by_source.setdefault(key, []).append((page["page"], proof))
+    for (source, _), windows in by_source.items():
+        covered = 0
+        for page_num, window in sorted(windows, key=lambda pair: pair[1]["row_start"]):
+            if covered and window["row_start"] > covered + 1:
+                yield f"p{page_num}: missing table records {covered+1}–{window['row_start']-1} in {source}."
+            covered = max(covered, window["row_end"])
+        last_page, last = max(windows, key=lambda pair: pair[1]["row_end"])
+        if last["default_limit"] and last["remaining_rows"]:
+            yield (f"p{last_page}: default table limit leaves {last['remaining_rows']} "
+                   f"more records in {source}. Continue with row_start={covered+1}.")
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     spec_path = pathlib.Path(args.spec)
     case_path = pathlib.Path(args.case)
@@ -1418,6 +1438,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             preview_info = _try_render_previews(pptx_path, output_dir, skip=False)
             quality = audit_deck(pptx_path, spec, input_dir, preview_info)
     quality["fixfit_repairs"] = fixfit_log
+    warnings.extend(_table_window_warnings(quality.get("pages", [])))
 
     # Stitch all rendered slide PNGs into one crisp contact sheet in BOTH /app/work/ and /app/output/
     if preview_info.get("png_previews"):

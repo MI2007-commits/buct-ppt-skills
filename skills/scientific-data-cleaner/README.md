@@ -1,4 +1,6 @@
-# Scientific Data Cleaner (`scientific-data-cleaner` v4.1.1)
+# Scientific Data Cleaner (`scientific-data-cleaner` v4.2.0)
+
+**New in v4.2.0**  Ranges and ± uncertainties retain both components. Unit offsets apply to endpoints and central values only. Scalar summaries exclude compound measurements.
 
 Lightweight zero-dependency Python 3.9+ declarative scientific data cleaning, separate `unit_column` exact-Decimal SI conversion, superscript scientific notation parsing, 5-state missing/zero separation, cell-level audit logging, and zero-drift quality report reconciliation engine.
 

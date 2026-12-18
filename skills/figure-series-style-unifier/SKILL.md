@@ -3,11 +3,11 @@ name: figure-series-style-unifier
 description: Unify scientific figure series with shared reusable vector assets, locked palette/typography/strokes/corner-radii, and canonical terminology (G01). Supports three execution paths in one lightweight engine — Path A deterministic SVG restyling (CSS <style> strip/inline, same-dir asset/series disambiguation, <symbol>/<use> binding with object-label fallback and required_counts audit), Path B editable new-figure composition from locked configs, and Path C missing-figure image-model prompt & seamless backfill — plus incremental inherit-config, flat/nested output_contract routing, swatch contact-sheet review, and reusable style/asset delivery.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ with Pillow (optional cairosvg / pymupdf / rsvg-convert)"
 ---
 
-# 科研绘图｜G01 系列图素材复用与风格统一（v4.1）
+# 科研绘图｜G01 系列图素材复用与风格统一（v4.2.0）
 
 > 预算护栏：**64 请求 / 900 秒 / 16,384 tokens**。基于轻量双脚本引擎（`series_style_engine.py` + `core_guardrails.py`），按 **盘点锁规 (`init` / `inherit-config`) → 三路径统一与增补 (`Path A / B / C`) → 量化复核与契约交付 (`build` + `verify`)** 三步闭环执行。详尽规则与提示词模板见 [references/domain-rules.md](references/domain-rules.md)。
 
@@ -30,6 +30,8 @@ cp /app/work/series-spec.starter.json /app/work/series-spec.json
 ```
 
 > 仅首次复制 starter 规格，后续直接在 `/app/work/series-spec.json` 编辑，勿覆盖。
+
+嵌套清单可在 `assets_map` 内写 `assets`、`stage_to_asset` 和 `required_counts`。保留初始化生成的 `assets_map_path`，相对路径优先按清单所在目录解析。同名文件无法唯一定位时填写准确路径，多个对象共用中文或英文别名时用 `stage_to_asset` 明确指定素材。检查 `asset_count_audit` 中每张图的预期次数与实际次数。
 
 阅读 `/app/work/corpus-digest.md`（已汇集 `environment/resources.yaml`、自动区分同目录 `series_*.svg` 与独立素材 SVG、`style.json`、`assets_map.json`（支持扁平/嵌套/列表与 `required_counts`）、`terms.csv`、各图 `off_palette` 偏差以及 `output_contract` 中输入缺失的必选新图 `missing_required_figures`）。
 

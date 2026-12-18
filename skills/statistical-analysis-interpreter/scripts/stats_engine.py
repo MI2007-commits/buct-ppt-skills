@@ -20,6 +20,7 @@ import random
 import re
 import sqlite3
 import statistics
+from decimal import Decimal
 from typing import Any
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -41,7 +42,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 
 SKIP_META = {"case.json", "sample-case.json", "task.md", "readme.md"}
 TEXT_EXTS = {".md", ".txt", ".json", ".jsonl", ".yaml", ".yml"}
@@ -621,6 +622,40 @@ def _profile_rows(cols: list[str], rows: list[dict[str, Any]]) -> dict[str, Any]
 
 
 # ---------- Real Statistical Executors ----------
+
+
+def _paired_signed_rank(pairs):
+    """Two-sided sensitivity under independent, symmetric paired differences."""
+    # Avoid breaking ties such as 0.3 - 0.2 vs 0.2 - 0.1 through binary subtraction.
+    differences = [Decimal(str(b)) - Decimal(str(a)) for a, b in pairs if a != b]
+    n = len(differences)
+    out = dict(n_nonzero=n, n_zero=len(pairs) - n, zero_method="wilcox",
+               assumption="Independent, symmetric paired differences",
+               alternative="two-sided", role="sensitivity")
+    if not n:
+        return dict(out, method="no_nonzero_differences", statistic=None, p_value=None)
+    ranks, _ = _average_ranks([abs(d) for d in differences])
+    plus = sum(r for d, r in zip(differences, ranks) if d > 0)
+    minus = sum(ranks) - plus
+    if n <= 50:
+        # Each signed assignment has probability 2^-n. Double midranks to keep ties exact.
+        steps = [int(2 * r) for r in ranks]
+        total = sum(steps)
+        counts = [1] + [0] * total
+        upto = 0
+        for step in steps:
+            upto += step
+            for t in range(upto, step - 1, -1):
+                counts[t] += counts[t - step]
+        extreme = int(2 * abs(plus - minus))
+        p = sum(c for t, c in enumerate(counts) if abs(2 * t - total) >= extreme) / (1 << n)
+        method = "exact_sign_permutation"
+    else:
+        # Var(W+ - W-) is the sum of squared midranks, including ties.
+        p = _norm_sf_two_sided((plus - minus) / math.sqrt(sum(r * r for r in ranks)))
+        method = "normal_midrank_no_continuity_correction"
+    return dict(out, method=method, statistic=min(plus, minus), w_plus=plus, w_minus=minus,
+                p_value=p, rank_biserial_r=(plus - minus) / (plus + minus))
 
 
 def _exact_rank_tail(ranks, n1):
@@ -1274,6 +1309,7 @@ def _calculate(
         diff = [b - a for a, b in valid]
         res.update(
             differences=_moments(diff),
+            wilcoxon_signed_rank=_paired_signed_rank(valid),
             n_included=n,
             n_pairs=n,
             assumption="Independent subjects, approximately normal within-pair differences",
@@ -3632,6 +3668,14 @@ def cmd_build(args: argparse.Namespace) -> int:
             md_lines.append(
                 f"- {r['contrast']} mean difference {r['mean_diff']:.8g}, paired 95% CI {r['ci95_diff']}, df {r['df']}"
             )
+        if "wilcoxon_signed_rank" in r:
+            sr = r["wilcoxon_signed_rank"]
+            md_lines.append(
+                f"- Wilcoxon signed-rank sensitivity for {r['contrast']} (assumes symmetric differences). "
+                f"Nonzero pairs={sr['n_nonzero']}, zero differences omitted={sr['n_zero']}, "
+                f"W={sr['statistic'] if sr['statistic'] is not None else 'NA'}, "
+                f"two-sided unadjusted p={_fmt_p(sr['p_value'])} ({sr['method']})."
+            )
         if "spearman" in r:
             bci = r["spearman"].get("bootstrap_ci95")
             bci_txt = f"; bootstrap 95% CI {bci}" if bci else ""
@@ -4020,7 +4064,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Analyze tabular data and verify estimates and interpretations (v4.1.1)."
+        description="Analyze tabular data and verify estimates and interpretations (v4.2.0)."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

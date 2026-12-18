@@ -84,6 +84,10 @@ def prepare(spec, root):
         for task in item.get("patches", []):
             if "cell" in task:
                 task.setdefault("operation","replace_cell")
+            for key, minimum in (("paragraph_index", 0), ("occurrence", 1)):
+                if key in task and (task.get("operation", "replace_text") not in ("replace_text", "replace_cell")
+                                    or type(task[key]) != int or task[key] < minimum):
+                    raise ValueError(f"p{k}: invalid {key} for text or cell patch")
             if type(task.get("shape_id")) != int:
                 raise ValueError(f"p{k}: give an integer shape_id")
             if task.get("operation", "replace_text") in (
@@ -243,8 +247,10 @@ def update(sl, item, root):
             elif not sh.has_text_frame:
                 raise ValueError("Select a text shape")
             old = obj.text
-            nd.edit_runs(obj, task["old"], task["new"])
+            selectors = {k: task[k] for k in ("paragraph_index", "occurrence") if k in task}
+            nd.edit_runs(obj, task["old"], task["new"], **selectors)
             record(sh, op, old, obj.text)
+            changes[-1].update(selectors)
             if op == "replace_cell":
                 changes[-1]["cell"] = task["cell"]
             if task.get("source"):
@@ -334,14 +340,27 @@ def review(doc, spec, root, records):
                 change["reopened_match"] = get_notes(sl) == change["after"]
             elif change["operation"] in ("title","body"):
                 change["reopened_match"] = nd.shape_by_id(sl,change["shape_id"]).text == change["after"]
-        rec["patches"] = []
+        # A later patch can legitimately change the same frame or cell. Check the
+        # complete before/after chain from the input through to the saved object.
+        chains = {}
         for op in rec["operations"]:
             if op["operation"] not in ("replace_cell","replace_text","replace_paragraphs"):
-                if op["operation"] in ("replace_chart_data","replace_image"):
-                    rec["patches"].append(dict(op))
                 continue
-            shape = nd.shape_by_id(sl, op["shape_id"])
-            obj = shape.table.cell(*op["cell"]) if "cell" in op else shape
-            op["reopened_match"] = obj.text == op["after"]
-            rec["patches"].append(dict(op))
+            key = (op["shape_id"], tuple(op.get("cell", ())))
+            chains.setdefault(key, []).append(op)
+        for (shape_id, cell), chain in chains.items():
+            def get_text(page):
+                obj = nd.shape_by_id(page, shape_id)
+                return obj.table.cell(*cell).text if cell else obj.text
+            expected = get_text(old.slides[n - 1])
+            matched = True
+            for op in chain:
+                matched = matched and op["before"] == expected
+                expected = op["after"]
+            matched = matched and get_text(sl) == expected
+            for op in chain:
+                op["reopened_match"] = matched
+                if len(chain) > 1:
+                    op["verification"] = "ordered_patch_chain"
+        rec["patches"] = [dict(op) for op in rec["operations"] if op["operation"].startswith("replace_")]
         rec["reopened_verified"] = all(a.get("reopened_match") is True for a in rec["operations"])

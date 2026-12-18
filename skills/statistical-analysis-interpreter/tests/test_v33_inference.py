@@ -87,6 +87,30 @@ class MatchedMethods(unittest.TestCase):
         self.assertEqual(r["practical_assessment"]["interval_relation"], "overlaps a threshold")
         self.assertTrue(self.calc(s + "a,pre,4\n", "paired_t", **kw)[1])
 
+    def test_signed_rank_tied_decimals_and_zero_differences(self):
+        r, err, _ = self.calc("x,y\n0.1,0.2\n0.2,0.3\n0.4,0.2\n1,1\n2,NA\n", "paired_t", x_col="x")
+        self.assertFalse(err)
+        sr = r["wilcoxon_signed_rank"]
+        self.assertEqual((sr["n_nonzero"], sr["n_zero"], r["excluded_pairs"]), (3, 1, 1))
+        self.assertEqual((sr["w_plus"], sr["w_minus"], sr["p_value"]), (3, 3, 1))
+        self.assertEqual(r["recommended_test"], "paired_t")
+        self.assertEqual(sr["method"], "exact_sign_permutation")
+
+    def test_signed_rank_tail_and_long_pairs(self):
+        rows = [dict(id=i, phase=t, y=x) for i, delta in enumerate([1, 1, 2, 3, 4, 5])
+                for t, x in (("after", delta), ("before", 0))]
+        r, err, _ = self.calc(rows, "paired_t", condition_col="phase", pair_id="id",
+                              before_level="before", after_level="after")
+        self.assertFalse(err)
+        sr = r["wilcoxon_signed_rank"]
+        self.assertEqual((sr["statistic"], sr["rank_biserial_r"], sr["p_value"]), (0, 1, 2 / 64))
+        sr = e._paired_signed_rank([(1, 1)] * 5)
+        self.assertIsNone(sr["p_value"])
+        self.assertEqual(sr["n_zero"], 5)
+        sr = e._paired_signed_rank([(1, 2), (2, 1)] * 30)
+        self.assertEqual(sr["p_value"], 1)
+        self.assertTrue(sr["method"].startswith("normal_midrank"))
+
     def test_paired_units_and_independence(self):
         self.assertTrue(
             self.calc("x,y\n1,2\n2,4\n", "paired_t", x_col="x", units={"x": "mg", "y": "g"})[1]

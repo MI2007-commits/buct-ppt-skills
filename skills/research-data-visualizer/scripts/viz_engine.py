@@ -66,7 +66,7 @@ from core_guardrails import (
     write_text_lf,
 )
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 
 _T_CRIT_95 = {
     1: 12.706205, 2: 4.302653, 3: 3.182446, 4: 2.776445, 5: 2.570582,
@@ -540,23 +540,35 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
-def _parse_value(val: Any, missing_tokens: list[Any] | None = None) -> float | None:
-    """Parse numeric value while honoring optional per-column missing tokens; genuine 0 is ALWAYS preserved."""
-    if val is None:
-        return None
-    s = str(val).strip()
-    if not s:
-        return None
-    if missing_tokens:
-        s_low = s.casefold()
-        for tok in missing_tokens:
-            ts = str(tok).strip()
-            if s_low == ts.casefold():
-                return None
-            tf, vf = _to_float(ts), _to_float(s)
-            if tf is not None and vf is not None and vf == tf:
-                return None
-    return _to_float(s)
+def _mask_measurements(rows, chart, markers):
+    """Apply chart-specific missing codes without mutating source rows or recoding labels."""
+    kind = chart["chart_type"]
+    if kind == "heatmap_corr":
+        fields = set(chart.get("columns") or rows[0])
+    elif kind in ("scatter", "line", "histogram"):
+        fields = {chart.get("x_col"), chart.get("y_col")}
+    else:
+        fields = {chart.get("y_col")}
+    masked = [dict(row) for row in rows]
+    for col in fields.intersection(markers):
+        tokens = {str(t).strip().casefold() for t in markers[col]}
+        numbers = {_to_float(t) for t in tokens} - {None}
+        for row in masked:
+            value = row.get(col)
+            if str(value).strip().casefold() in tokens or (numbers and _to_float(value) in numbers):
+                row[col] = None
+    return masked
+
+
+def _sample_caption(res: dict[str, Any], ctype: str) -> str:
+    if ctype == "heatmap_corr" and res.get("plot_data"):
+        counts = [pair["pair_n"] for pair in res["plot_data"]]
+        return f"*Pairwise complete n*: {min(counts)}–{max(counts)} (see each cell)"
+    if ctype == "line" and "valid_measurements" in res:
+        return f"*Valid measurements*: {res['valid_measurements']} | *Plotted time points across series*: {res['plotted_points']}"
+    if ctype == "passthrough":
+        return "*Effective plotted n*: not independently verified"
+    return f"*Effective plotted n*: {res['plotted_points']}"
 
 
 def _format_gap_caption(res: dict[str, Any], is_cjk: bool = False) -> str:
@@ -991,6 +1003,12 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
     if kind in ("box","violin") and chart.get("error_bar_definition","none") not in ("none","iqr"):
         return fail("Box/violin charts only accept error_bar_definition='iqr' or 'none'")
     
+    markers = chart.get("missing_tokens_by_column", {})
+    if not isinstance(markers, dict) or any(c not in rows[0] or not isinstance(v, list) for c, v in markers.items()):
+        return fail("missing_tokens_by_column requires source column names and token lists")
+    if markers:
+        rows = _mask_measurements(rows, chart, markers)
+
     mpl = try_import_optional("matplotlib")
     if mpl is None:
         if chart.get("group_col") or chart.get("chart_type") not in ("scatter","histogram"):
@@ -1197,9 +1215,8 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
                 by_xg_b: dict[tuple[str, str], list[float]] = {}
                 present_xg: dict[tuple[str, str], int] = {}
                 xs_set, gs_set = [], []
-                miss_toks = (chart.get("missing_tokens_by_column") or {}).get(ycol)
                 for r in rows:
-                    xv_s, gv_s = str(r.get(xcol, "") or "").strip(), str(r.get(gcol, "") or "").strip()
+                    xv_s, gv_s = (str(r[c]).strip() if r.get(c) is not None else "" for c in (xcol, gcol))
                     if not xv_s or not gv_s:
                         continue
                     key = (xv_s, gv_s)
@@ -1208,7 +1225,7 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
                         xs_set.append(xv_s)
                     if gv_s not in gs_set:
                         gs_set.append(gv_s)
-                    yv = _parse_value(r.get(ycol), miss_toks)
+                    yv = _to_float(r.get(ycol))
                     if yv is not None:
                         by_xg_b.setdefault(key, []).append(yv)
                         plotted += 1
@@ -1386,6 +1403,7 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
                         linestyle=["-", "--", "-.", ":"][i % 4], marker=MARKERS[i % len(MARKERS)], markeredgecolor="white", markeredgewidth=0.5)
                 if valid_band >= 2:
                     ax.fill_between(band_x, band_lo, band_hi, color=col_c, alpha=0.16, linewidth=0)
+            meta["valid_measurements"] = sum(item["n"] for item in meta["plot_data"])
             if x_tick_labels:
                 step = max(1, math.ceil(len(x_tick_labels) / 14))
                 tpos = list(range(0, len(x_tick_labels), step))
@@ -1521,7 +1539,7 @@ def _render_chart(chart: dict[str, Any], rows: list[dict[str, Any]], output_dir:
 
 def _emit_verify_data_viz_py(output_dir: pathlib.Path) -> None:
     script = '''#!/usr/bin/env python3
-"""Independent verification CLI for publication-grade research data visualizations (v4.1.1).
+"""Independent verification CLI for publication-grade research data visualizations (v4.2.0).
 
 Usage:
   python3 verify_data_viz.py [--output-dir .] [--input-dir /input] [--report path.json]
@@ -1702,7 +1720,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             f"## {chid}: {ch.get('title', '')}",
             "",
             full_cap,
-            f"- *Source*: `{srel}`" + (f" (table `{tname}`)" if tname else "") + f" | *Source rows*: {actual_n} | *Effective plotted n*: {res['plotted_points']} | *Units*: {units_txt} | *Error bars*: `{edef}`{stat_cap} | *Files*: `{', '.join(res['exported'])}`",
+            f"- *Source*: `{srel}`" + (f" (table `{tname}`)" if tname else "") + f" | *Source rows*: {actual_n} | {_sample_caption(res, ctype)} | *Units*: {units_txt} | *Error bars*: `{edef}`{stat_cap} | *Files*: `{', '.join(res['exported'])}`",
             "",
         ])
 

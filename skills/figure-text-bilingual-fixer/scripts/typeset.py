@@ -495,6 +495,52 @@ def layout(draw, font, text: str, width: float) -> str:
     return rendered
 
 
+def ordered_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Resolve bilingual line order once, without modifying source or observed text."""
+    raw = str(spec.get("requested_language_mode") or spec.get("target_language") or "").strip().lower().replace("_", "-")
+    order = str(spec.get("bilingual_order") or "").strip().lower().replace("_", "-")
+    if raw in ("zh-en", "en-zh"):
+        if order and order != raw:
+            raise ValueError("Conflicting bilingual_order and requested_language_mode")
+        order, raw = raw, "bilingual"
+    if raw != "bilingual":
+        return spec
+    if order and order not in ("zh-en", "en-zh"):
+        raise ValueError("bilingual_order must be zh-en or en-zh")
+    jobs = []
+    for label in spec.get("labels") or []:
+        if not isinstance(label, dict) or label.get("action") == "delete":
+            jobs.append(label)
+            continue
+        job = dict(label)
+        jobs.append(job)
+        zh, en = job.get("target_zh"), job.get("target_en")
+        primary = job.get("expected_text")
+        secondary = job.get("approved_secondary", job.get("original_text"))
+        if zh and en:
+            if not all(isinstance(t, str) and t.strip() and not re.search(r"[\r\n]", t) for t in (zh, en)):
+                raise ValueError("Each bilingual target must be one non-empty line")
+            primary = primary or (en if job.get("original_text") == zh else zh)
+            other = en if primary == zh else zh
+            if primary not in (zh, en) or job.get("approved_secondary", other) != other:
+                raise ValueError("Bilingual targets conflict with approved text")
+            job.update(expected_text=primary, approved_secondary=other)
+        elif order and primary and secondary and not job.get("shared_label_reason"):
+            # Infer only an unambiguous Chinese/Latin pair. A shared acronym has no order.
+            has_han = [bool(re.search(r"[\u3400-\u9fff]", str(t))) for t in (primary, secondary)]
+            if has_han[0] == has_han[1]:
+                continue
+            zh, en = (primary, secondary) if has_han[0] else (secondary, primary)
+        else:
+            continue
+        if order or not job.get("display_text"):
+            display = f"{en}\n{zh}" if order == "en-zh" else f"{zh}\n{en}"
+            if job.get("display_text") and job["display_text"] != display:
+                raise ValueError("display_text conflicts with requested bilingual line order")
+            job["display_text"] = display
+    return dict(spec, requested_language_mode=raw, bilingual_order=order, labels=jobs)
+
+
 def check_language(job: dict[str, Any], mode: str | None) -> None:
     target = job.get("expected_text", "")
     actual = job.get("display_text", target)
@@ -679,6 +725,7 @@ def draw_patch(patch, job: dict[str, Any], spec: dict[str, Any], fonts: dict[Any
 
 
 def compose(src: Path, spec: dict[str, Any], dest: Path, clean: Path | None = None, rules: dict[str, Any] | None = None) -> dict[str, Any]:
+    spec = ordered_spec(spec)
     Image, _, _, ImageFilter, _, ImageOps, ImageStat = _import_pil()
     rules = rules or {}
     if src.resolve() == dest.resolve() or (clean and clean.resolve() == dest.resolve()):

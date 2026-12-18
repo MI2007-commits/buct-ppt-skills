@@ -3,11 +3,11 @@ name: slide-template-adapter
 description: Native academic PPTX template migration and template-based deck builder supporting 4:3/16:9 and narrow-canvas slot pull-in, automatic top/bottom banner reservation, native charts with embedded workbooks, merged tables, cropped images, grouped shapes, hyperlinks, speaker notes, zero-config slides:[] auto-migration, fresh paper-to-template creation, before/after diff, and PyMuPDF post-render PDF geometry audit.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 
-# 学术演示稿模板适配引擎（Slide Template Adapter v4.0）
+# 学术演示稿模板适配引擎（Slide Template Adapter v4.2.0）
 
 > 预算护栏：**64 请求 / 900 秒 / 16,384 tokens**。采用 **模板与原稿盘点 (`init`) → 选定模式编排映射 (`deck-spec.json`) → 原生构建、回读验真与 PDF 几何审计 (`build`)** 三步闭环；完整字段字典与进阶规则见 [references/domain-rules.md](./references/domain-rules.md)。
 
@@ -15,6 +15,7 @@ metadata:
 1. **严格继承目标母版与主题 XML**：所有页面基于目标 `template.pptx` 的真实母版、主题色板与版式创建，绝不修改目标模板的母版/版式/主题 XML（保存后逐件 canonical XML 校验 `template_parts_changed == []`）。
 2. **窄画布越界自动收进 + 上下横幅自动避让**：模板改过页幅（4:3 ↔ 16:9 或竖版窄画布）或母版/版式上下沿存在固定横幅时，引擎仅在新建页面局部按越界方向成组收进占位框并为横幅预留实测空间，保证图片与对象零出界、零横幅遮挡，同时保持原母版 XML 与显式比例框不变。
 3. **100% 原生对象与讲稿保真**：完整保留原稿中的原生图表及内嵌 Excel 工作簿、合并单元格表格、图片等比与裁剪参数、组合图形、超链接与全部演讲者备注。
+   按 `source_slide` 重排时，指向指定幻灯片的内部链接会自动指向该页的新位置。槽位和整页迁移均支持，可在 `slide-diff-ledger.json` 的 `mappings[].content.link_actions` 核对目标。相对动作（如“下一页”）仍按成稿顺序执行。
 4. **双模式非阻断交付**：无论整册迁入（模式 A）还是基于论文与数据套模板新建（模式 B），只要成稿可打开、回读通过且满足 `output_contract`，`result.json["status"]` 始终输出 `"completed"`，所有软提示透明写入 `warnings[]`。
 
 ## 第 1 步：盘点目标模板、原稿与材料（`init`）

@@ -3,11 +3,11 @@ name: paper-to-slides-architect
 description: Non-blocking evidence-grounded academic slide deck engine from research papers (PDF/MD/DOCX/CSV) with page-specific anchors, executive KPI metric strips, left/right 2-column layouts, normalized native editable CSV charts and tables, bounded PDF crops, structured speaker notes, usable-seconds pacing, non-blocking CI/notes consistency audit, PyMuPDF post-render PDF geometry audit, title/footer-safe overflow fixfit, and verified PPTX/PDF/contact-sheet delivery.
 license: MIT
 metadata:
-  version: "4.1.1"
+  version: "4.2.0"
   compatibility: "Python 3.9+ with python-pptx, Pillow (optional PyMuPDF / LibreOffice)"
 ---
 
-# 论文转学术 PPT 引擎（Paper-to-Slides Architect v4.0）
+# 论文转学术 PPT 引擎（Paper-to-Slides Architect v4.2.0）
 
 > 预算护栏：**64 请求 / 900 秒 / 16,384 tokens**。采用 **全量盘点 (`init`) → 规划循证讲稿与图文 (`deck-spec.json`) → 非阻断构建、几何审计与视觉验收 (`build`)** 三步闭环；完整字段字典与进阶规则见 [references/domain-rules.md](./references/domain-rules.md)。
 
@@ -89,7 +89,7 @@ cp /app/work/deck-spec.starter.json /app/work/deck-spec.json
 
 ### 每页媒体组件四选一（至多一种）
 - **`chart`**：绑定 CSV/TSV 生成带内嵌工作簿的原生可编辑图表，关键数据点可用 `chart.evidence` 绑定锚点防串数。
-- **`table`**：`{"headers": [...], "rows": [...]}` 或 `{"source_rel": "results.csv", "columns": [...], "max_rows": 8}`，比例归一化列宽、主题色表头与斑马纹。
+- **`table`**：`{"headers": [...], "rows": [...]}` 或 `{"source_rel": "results.csv", "columns": ["Method","Yield"], "row_start": 1, "max_rows": 8}`。CSV/TSV 从第 1 条数据起算，默认展示 8 条，续页用 `row_start: 9`。看 `page-audit.json` 中的 `table_readback` 核对行范围、剩余条数和逐格回读结果。表头算第 0 行，错误坐标按行列从 0 起算。
 - **`image_rel` / `pdf_crop`**：绑定 `/input/` 真实实验原图或 `init` 发现的 PDF 裁片（`{"source_rel": "paper.pdf", "page": 3, "rect_pt": [x0, y0, x1, y1]}` + `caption` + 同页锚点），等比锁死不拉伸。
 - **纯逻辑页**：精炼要点 + 顶部 `kpi_cards` + 自动页底来源脚注。
 

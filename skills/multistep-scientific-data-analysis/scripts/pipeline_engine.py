@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 import argparse
 import ast
 import csv
+from collections import Counter
 import difflib
 import io
 import html
@@ -486,6 +487,47 @@ def _write_data_dict_csv(
             )
 
 
+def _identifier(name: str) -> bool:
+    """Treat explicit identifiers as keys, never as automatic response variables."""
+    return bool(re.search(r"(?:^|[ _.-])(?:id|uuid|key|pk)$|(?:编号|编码|标识符)$", name.strip(), re.I)
+                or re.search(r"[a-z](?:Id|ID)$", name.strip())
+                or name.strip().lower() in {"index", "idx", "unnamed: 0"})
+
+
+def _measurement(c):
+    return (c["dtype"] == "numeric" and not _identifier(c["name"])
+            and (c.get("stats") or {}).get("n", 0) >= 3)
+
+
+def _join_drafts(tables, key_counts):
+    """Suggest exact text joins only. Never execute one without an explicit cleaning step."""
+    if not tables:
+        return []
+    left = tables[0]
+    existing = {c["name"] for c in left["columns"]}
+    drafts = []
+    for right in tables[1:]:
+        fields = [c["name"] for c in right["columns"] if c["name"] not in existing]
+        if not fields:
+            continue
+        for key, a in key_counts.get(left["file"], {}).items():
+            b = key_counts.get(right["file"], {}).get(key)
+            if not b:
+                continue
+            matched = sum(n for k, n in a.items() if k in b)
+            missing = right["n_rows"] - sum(b.values())
+            repeated = sum(b.values()) - len(b)
+            item = dict(file=right["file"], key=key, matched_rows=matched,
+                        unmatched_rows=left["n_rows"] - matched, missing_right_keys=missing,
+                        duplicate_right_keys=repeated, unused_right_keys=len(b.keys() - a.keys()))
+            if matched and not (missing or repeated):
+                item["step"] = dict(op="left_join", file=right["file"], on=[key], columns=fields,
+                                    validate="one_to_one" if len(a) == sum(a.values()) else "many_to_one",
+                                    allow_unmatched=False)
+            drafts.append(item)
+    return drafts
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     input_dir = pathlib.Path(args.input).resolve()
     case_path = pathlib.Path(args.case).resolve() if args.case else (input_dir / "case.json")
@@ -520,6 +562,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     sqlite_dbs: list[dict[str, Any]] = []
     docs: list[str] = []
 
+    key_counts = {}
     for p in all_files:
         if p.name.lower() in ("case.json", "task.md"):
             continue
@@ -530,6 +573,10 @@ def cmd_init(args: argparse.Namespace) -> int:
                 hdr, recs, enc = _load_table_file(p)
                 if hdr:
                     prof = _profile_records(hdr, recs)
+                    key_counts[rel] = {
+                        h: Counter(str(r[h]).strip() for r in recs if not _is_missing(r.get(h)))
+                        for h in hdr if _identifier(h) and h.lower() not in {"index", "idx", "unnamed: 0"}
+                    }
                     tables.append(
                         {
                             "source_type": "file",
@@ -579,6 +626,19 @@ def cmd_init(args: argparse.Namespace) -> int:
         except Exception as exc:
             parse_failures.append({"file": rel, "error": str(exc)})
 
+    requested = getattr(args, "primary_file", None)
+    if requested:
+        chosen = next((t for t in tables if t["file"] == requested), None)
+        if chosen is None:
+            raise ValueError("--primary-file must name a readable tabular file relative to --input")
+        reason = "explicit --primary-file"
+    else:
+        chosen = next((t for t in tables if any(map(_measurement, t["columns"]))), None)
+        reason = "first table with a non-ID measurement (at least 3 values)" if chosen else "input order"
+    if chosen is not None:
+        tables.insert(0, tables.pop(tables.index(chosen)))
+    drafts = _join_drafts(tables, key_counts)
+    key_counts.clear()
     parity = _compute_csv_sqlite_parity(tables, sqlite_dbs)
     env_info = {
         "sqlite3": True,
@@ -595,6 +655,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "tables": tables,
         "sqlite_databases": sqlite_dbs,
         "source_parity": parity,
+        "join_candidates": drafts,
         "docs": docs,
         "parse_failures": parse_failures,
         "env": env_info,
@@ -616,6 +677,15 @@ def cmd_init(args: argparse.Namespace) -> int:
         f"- **Runtime stack**: `{env_info}`",
         f"- **Allowed `status` enum**: `{status_enum or ['answered', 'partial', 'insufficient_evidence', 'input_error']}`",
     ]
+    if tables:
+        brief.append(f"- Draft primary: `{tables[0]['file']}` ({reason}). Verify against the task.")
+    if drafts:
+        brief.append("\n## Join candidates (review only, see data-inventory.json before adding a step)")
+        for d in drafts[:12]:
+            label = "review" if "step" in d else "blocked"
+            brief.append(f"- {label} `{d['file']}` on `{d['key']}`: matched={d['matched_rows']}, "
+                         f"unmatched={d['unmatched_rows']}, missing right={d['missing_right_keys']}, "
+                         f"duplicate right={d['duplicate_right_keys']}")
     for t in tables:
         miss_tot = sum(c["missing"] for c in t["columns"])
         out_tot = sum((c.get("stats") or {}).get("iqr_outliers", 0) for c in t["columns"])
@@ -661,11 +731,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         else (sqlite_dbs[0]["tables"][0] if (sqlite_dbs and sqlite_dbs[0]["tables"]) else None)
     )
     if t0:
-        num_cs = [c["name"] for c in t0["columns"] if c["dtype"] == "numeric"]
+        num_cs = [c["name"] for c in t0["columns"] if _measurement(c)]
         cat_cs = [
             c["name"]
             for c in t0["columns"]
-            if c["dtype"] != "numeric" and 2 <= c.get("unique_count", 0) <= 10
+            if c["dtype"] != "numeric" and not _identifier(c["name"]) and 2 <= c.get("unique_count", 0) <= 10
         ]
         brief.append("\n## Recommended 5-Stage Blueprint")
         brief.append(
@@ -735,13 +805,13 @@ def cmd_init(args: argparse.Namespace) -> int:
     starter_analyses: list[dict[str, Any]] = []
     tpl_metric_lines: list[str] = []
 
-    def _pick_valid_cat_col(tbl_prof: dict[str, Any], tbl_file: str | None) -> str | None:
+    def _pick_valid_cat_col(tbl_prof, tbl_file, outcome):
         cand_cats = [
             c["name"]
             for c in tbl_prof["columns"]
-            if c["dtype"] != "numeric" and 2 <= c.get("unique_count", 0) <= 10
+            if c["dtype"] != "numeric" and not _identifier(c["name"]) and 2 <= c.get("unique_count", 0) <= 10
         ]
-        if not cand_cats:
+        if not cand_cats or not outcome:
             return None
         if tbl_file:
             fp = input_dir / tbl_file
@@ -754,46 +824,20 @@ def cmd_init(args: argparse.Namespace) -> int:
                             gv = r.get(cc)
                             if not _is_missing(gv):
                                 s = str(gv).strip()
-                                cnts[s] = cnts.get(s, 0) + 1
+                                cnts[s] = cnts.get(s, 0) + int(_to_float(r.get(outcome)) is not None)
                         if len(cnts) >= 2 and all(v >= 2 for v in cnts.values()):
                             return cc
-                except Exception:
-                    pass
+                    return None
+                except (OSError, ValueError):
+                    return None
         return cand_cats[0]
 
-    def _is_id_like_col(c_prof: dict[str, Any], n_rows: int) -> bool:
-        nm = str(c_prof.get("name") or "").strip().lower()
-        if nm in {
-            "id",
-            "row_id",
-            "sample_id",
-            "record_id",
-            "obs_id",
-            "index",
-            "idx",
-            "pk",
-            "unnamed: 0",
-        }:
-            return True
-        if nm.endswith("_id") and n_rows >= 5 and int(c_prof.get("n_unique") or 0) >= n_rows:
-            return True
-        return False
-
     if t0:
-        n_t0_rows = int(t0.get("n_rows") or 0)
-        num_cols_all = [
-            c["name"]
-            for c in t0["columns"]
-            if c["dtype"] == "numeric" and (c.get("stats") or {}).get("n", 0) >= 3
+        num_cols_t0 = [c["name"] for c in t0["columns"] if _measurement(c)]
+        nonconst_num_t0 = [
+            c["name"] for c in t0["columns"]
+            if _measurement(c) and (c["stats"].get("sd") or 0.0) > 0.0
         ]
-        nonconst_all = [
-            c["name"]
-            for c in t0["columns"]
-            if c["dtype"] == "numeric" and ((c.get("stats") or {}).get("sd") or 0.0) > 0.0
-        ]
-        id_like_t0 = {c["name"] for c in t0["columns"] if _is_id_like_col(c, n_t0_rows)}
-        num_cols_t0 = [c for c in num_cols_all if c not in id_like_t0] or num_cols_all
-        nonconst_num_t0 = [c for c in nonconst_all if c not in id_like_t0] or nonconst_all
         target_col = (
             nonconst_num_t0[-1] if nonconst_num_t0 else (num_cols_t0[-1] if num_cols_t0 else None)
         )
@@ -818,19 +862,19 @@ def cmd_init(args: argparse.Namespace) -> int:
                             break
             if not iqr_cols:
                 iqr_cols.append(target_col)
-        starter_clean.append(
-            {
-                "op": "flag_outliers_iqr",
-                "columns": iqr_cols,
-                "k": 1.5,
+        if any(c["name"] in iqr_cols and c["stats"]["n"] >= 4 for c in t0["columns"]):
+            starter_clean.append({
+                "op": "flag_outliers_iqr", "columns": iqr_cols, "k": 1.5,
                 "flag_col": "_is_outlier",
                 "note": "Non-destructive IQR outlier flagging for sensitivity audit",
-            }
-        )
+            })
 
         # Step 1/4 analysis: Describe all numeric columns
         if num_cols_t0:
-            starter_analyses.append({"id": "A1", "type": "describe", "columns": num_cols_t0[:16]})
+            describe_cols = num_cols_t0[:16]
+            if target_col not in describe_cols:
+                describe_cols[-1] = target_col
+            starter_analyses.append({"id": "A1", "type": "describe", "columns": describe_cols})
             if target_col:
                 tpl_metric_lines.append(
                     f"- Primary outcome `{target_col}` (`A1`): n=`{{{{A1.{target_col}.n}}}}`, "
@@ -839,7 +883,7 @@ def cmd_init(args: argparse.Namespace) -> int:
                 )
 
         # Step 2/4 analysis: Group compare (if valid categorical strata) or primary correlation
-        cat_col_t0 = _pick_valid_cat_col(t0, tables[0]["file"] if tables else None)
+        cat_col_t0 = _pick_valid_cat_col(t0, tables[0]["file"] if tables else None, target_col)
         if cat_col_t0 and target_col:
             starter_analyses.append(
                 {
@@ -894,16 +938,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 
         # Optional multi-dataset secondary analyses (when /input/ contains multiple CSVs like Concrete/Iris/Wine)
         for sec_t in tables[1:3]:
-            sec_id_like = {
-                c["name"] for c in sec_t["columns"] if _is_id_like_col(c, int(sec_t.get("n_rows") or 0))
-            }
-            sec_nums_all = [
-                c["name"]
-                for c in sec_t["columns"]
-                if c["dtype"] == "numeric" and ((c.get("stats") or {}).get("sd") or 0.0) > 0.0
-            ]
-            sec_nums = [c for c in sec_nums_all if c not in sec_id_like] or sec_nums_all
-            sec_cat = _pick_valid_cat_col(sec_t, sec_t["file"])
+            sec_nums = [c["name"] for c in sec_t["columns"]
+                        if _measurement(c) and (c["stats"].get("sd") or 0.0) > 0.0]
+            sec_cat = _pick_valid_cat_col(sec_t, sec_t["file"], sec_nums[-1] if sec_nums else None)
             if sec_cat and sec_nums:
                 aid_s = f"A{len(starter_analyses) + 1}"
                 starter_analyses.append(
@@ -925,16 +962,6 @@ def cmd_init(args: argparse.Namespace) -> int:
                         "columns": sec_nums[:16],
                     }
                 )
-    else:
-        starter_clean.append(
-            {
-                "op": "flag_outliers_iqr",
-                "columns": [],
-                "k": 1.5,
-                "flag_col": "_is_outlier",
-                "note": "Non-destructive IQR outlier flagging for sensitivity analysis",
-            }
-        )
 
     tpl_starter = [
         f"# Executive Findings — {inv['case_id']}",
@@ -952,7 +979,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "## 2. Primary Statistical Results (Single-Source Backfilled)",
             *(
                 tpl_metric_lines
-                or ["- Extend with exact `{{A1.*}}` / `{{A2.*}}` keys from `metrics-registry.json`."]
+                or ["- No eligible quantitative outcome. Review the measurement fields before analysis."]
             ),
             "",
             "## 3. Limitations & Scope Boundaries",
@@ -2337,7 +2364,7 @@ def _lookup_field(target, hdr, warnings, ctx):
     return None
 
 
-ENGINE_VERSION = "4.1.1"
+ENGINE_VERSION = "4.2.0"
 
 
 def _match_query_rows(name, cfg, headers, records, columns, rows):
@@ -2880,7 +2907,6 @@ def cmd_run(args: argparse.Namespace) -> int:
                         r.update(renamed)
                     origins = {mp.get(k, k): v for k, v in origins.items()}
                     units = {mp.get(k, k): v for k, v in units.items()}
-                    flag_columns = [mp.get(k, k) for k in flag_columns]
                     flag_columns = [mp.get(k, k) for k in flag_columns]
                     affected = len(mp)
                     detail = f"renamed {len(mp)} col(s)"
@@ -4909,7 +4935,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Trace scientific analyses from raw records to reports (v4.1.1)."
+        description="Trace scientific analyses from raw records to reports (v4.2.0)."
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     pi = sub.add_parser(
@@ -4918,6 +4944,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pi.add_argument("--case", default=None, help="Path to case.json")
     pi.add_argument("--input", required=True, help="Path to input directory")
+    pi.add_argument("--primary-file", help="Exact CSV/TSV/JSON path relative to --input for the draft")
     pi.add_argument("--work", required=True, help="Path to scratch work directory")
     pi.add_argument("--output", required=True, help="Path to final output directory")
 

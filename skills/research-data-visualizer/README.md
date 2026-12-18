@@ -1,4 +1,6 @@
-# Research Data Visualizer (`research-data-visualizer` v4.1.1)
+# Research Data Visualizer (`research-data-visualizer` v4.2.0)
+
+**New in v4.2.0**  Per-column missing codes apply across chart types. Line captions distinguish observations from aggregated points. Correlation heatmaps report the range of pairwise sample sizes.
 
 Lightweight publication-grade research data visualization engine (Python 3.9+ stdlib core + Matplotlib; optional Pillow/SciPy) supporting CSV/TSV/JSON tables and read-only SQLite databases. Generates colorblind-safe editable SVG, vector PDF, 300-DPI PNG, multi-panel composite figures, grayscale/CVD accessibility audits, `figure_data_summary.csv` (including `detail_kind=empty_cell`), standalone captions, `plot_repro.py`, and `verify_data_viz.py`.
 

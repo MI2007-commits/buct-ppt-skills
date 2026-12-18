@@ -213,6 +213,33 @@ class NativeWorkflow(unittest.TestCase):
         page["slots"][1]["box"] = page["slots"][0]["box"]
         self.assertIn("Overlapping destinations", self.build(ok=False))
 
+    def test_reordered_internal_jumps_round_trip_in_both_placements(self):
+        path = self.inp / "starting.pptx"
+        source = Presentation(str(path))
+        first, second, last = source.slides
+        first.shapes[1].click_action.target_slide = last
+        last.shapes.title.click_action.target_slide = first
+        first.shapes[-1].click_action.target_slide = second
+        source.save(str(path))
+        self.init()
+        for placement in ("slots", "uniform"):
+            spec = copy.deepcopy(self.spec)
+            spec["placement"] = placement
+            spec["slides"].reverse()
+            deck = self.build(spec)
+            last_out, second_out, first_out = deck.slides
+            self.assertEqual(last_out.shapes.title.click_action.target_slide, first_out)
+            text = next(s for s in first_out.shapes if s.has_text_frame and "baseline" in s.text)
+            picture = next(s for s in first_out.shapes if nd.is_picture(s))
+            self.assertEqual(text.click_action.target_slide, last_out)
+            self.assertEqual(picture.click_action.target_slide, second_out)
+            self.assertEqual(text.text_frame.paragraphs[0].runs[-1].hyperlink.address,
+                             "https://example.org/figure")
+            records = read(self.out / "slide-diff-ledger.json")
+            self.assertTrue(all(rec["reopened_verified"] for rec in records))
+            self.assertEqual(records[0]["mappings"][0]["content"]["link_actions"][0]["target"],
+                             str(first_out.part.partname))
+
     def test_new_slide_from_existing_template_and_csv(self):
         template = "template.pptx" if (self.inp / "template.pptx").exists() else "starting.pptx"
         anchor = {
